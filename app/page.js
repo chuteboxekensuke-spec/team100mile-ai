@@ -9,6 +9,35 @@ const STORAGE_KEYS = {
   intervalsAthleteId: 'team100mile_intervals_athlete_id',
   intervalsApiKey: 'team100mile_intervals_api_key',
   theme: 'team100mile_theme',
+  mode: 'team100mile_mode',
+  history: 'team100mile_chat_history',
+};
+
+const TABS = [
+  { id: 'coach', label: 'コーチ', desc: '相談・ブリーフィング' },
+  { id: 'log', label: 'ログ解析', desc: 'GPX/TCX/CSV・振り返り' },
+  { id: 'condition', label: 'コンディション', desc: 'CTL/ATL/TSB・体調' },
+  { id: 'race', label: 'レース戦略', desc: '逆算・通過計画・補給' },
+];
+
+const SAMPLE_LOAD_SERIES = [
+  { day: 'D-6', ctl: 68, atl: 74, tsb: -6 },
+  { day: 'D-5', ctl: 68, atl: 71, tsb: -3 },
+  { day: 'D-4', ctl: 69, atl: 79, tsb: -10 },
+  { day: 'D-3', ctl: 69, atl: 75, tsb: -6 },
+  { day: 'D-2', ctl: 70, atl: 72, tsb: -2 },
+  { day: 'D-1', ctl: 70, atl: 68, tsb: 2 },
+  { day: 'Today', ctl: 71, atl: 66, tsb: 5 },
+];
+
+const WELCOME_REPORT = {
+  id: 'welcome',
+  tab: 'coach',
+  title: 'Coach Briefing',
+  meta: 'Ready',
+  query: '',
+  text: 'T100M へようこそ。右上の「設定」から Gemini API キーを登録してください。Intervals.icu の Athlete ID と API キーも入れると、あなたのコンディションを踏まえたブリーフィングを作成します。会話履歴はこの端末のブラウザに自動保存されます。',
+  isError: false,
 };
 
 const THEMES = {
@@ -32,6 +61,9 @@ const THEMES = {
     errorBg: '#fef2f2',
     errorBorder: '#fecaca',
     errorText: '#991b1b',
+    ctl: '#0d9488',
+    atl: '#f59e0b',
+    tsb: '#2563eb',
   },
   dark: {
     bg: '#070b14',
@@ -53,21 +85,19 @@ const THEMES = {
     errorBg: 'rgba(69, 10, 10, 0.35)',
     errorBorder: 'rgba(244, 63, 94, 0.45)',
     errorText: '#fecdd3',
+    ctl: '#2dd4bf',
+    atl: '#fbbf24',
+    tsb: '#60a5fa',
   },
 };
 
 function renderFormattedText(text, theme) {
   const lines = String(text || '').split('\n');
-
   const formatInline = (line) => {
     const parts = line.split(/(\*\*[^*]+\*\*)/g);
     return parts.map((part, i) => {
       if (part.startsWith('**') && part.endsWith('**')) {
-        return (
-          <strong key={i} style={{ color: theme.text, fontWeight: 700 }}>
-            {part.slice(2, -2)}
-          </strong>
-        );
+        return <strong key={i} style={{ color: theme.text, fontWeight: 700 }}>{part.slice(2, -2)}</strong>;
       }
       return part;
     });
@@ -80,18 +110,10 @@ function renderFormattedText(text, theme) {
       return <hr key={idx} style={{ border: 'none', borderTop: `1px solid ${theme.border}`, margin: '12px 0' }} />;
     }
     if (trimmed.startsWith('### ')) {
-      return (
-        <h3 key={idx} style={{ fontSize: 15, fontWeight: 700, color: theme.accent, margin: '14px 0 6px' }}>
-          {formatInline(trimmed.slice(4))}
-        </h3>
-      );
+      return <h3 key={idx} style={{ fontSize: 15, fontWeight: 700, color: theme.accent, margin: '14px 0 6px' }}>{formatInline(trimmed.slice(4))}</h3>;
     }
     if (trimmed.startsWith('## ')) {
-      return (
-        <h2 key={idx} style={{ fontSize: 16, fontWeight: 700, color: theme.text, margin: '16px 0 6px' }}>
-          {formatInline(trimmed.slice(3))}
-        </h2>
-      );
+      return <h2 key={idx} style={{ fontSize: 16, fontWeight: 700, color: theme.text, margin: '16px 0 6px' }}>{formatInline(trimmed.slice(3))}</h2>;
     }
     if (trimmed.startsWith('* ') || trimmed.startsWith('- ')) {
       return (
@@ -101,42 +123,80 @@ function renderFormattedText(text, theme) {
         </div>
       );
     }
-    return (
-      <div key={idx} style={{ marginBottom: 4 }}>
-        {formatInline(line)}
-      </div>
-    );
+    return <div key={idx} style={{ marginBottom: 4 }}>{formatInline(line)}</div>;
   });
 }
 
+function LoadChart({ series, theme, isSample }) {
+  const width = 360;
+  const height = 148;
+  const padX = 24;
+  const padY = 18;
+  const vals = series.flatMap((d) => [d.ctl, d.atl, d.tsb]);
+  const minVal = Math.min(-20, ...vals);
+  const maxVal = Math.max(90, ...vals);
+  const span = Math.max(1, maxVal - minVal);
+  const toX = (i) => padX + (i / Math.max(1, series.length - 1)) * (width - padX * 2);
+  const toY = (v) => padY + (1 - (v - minVal) / span) * (height - padY * 2);
+  const buildPoints = (key) => series.map((d, i) => `${toX(i)},${toY(d[key])}`).join(' ');
+  const zeroY = toY(0);
+  const latest = series[series.length - 1];
+
+  return (
+    <div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 12 }}>
+        {[
+          { label: 'CTL（体力）', val: latest.ctl, color: theme.ctl },
+          { label: 'ATL（疲労）', val: latest.atl, color: theme.atl },
+          { label: 'TSB（調子）', val: latest.tsb, color: theme.tsb },
+        ].map((item) => (
+          <div key={item.label} style={{ padding: '10px 12px', borderRadius: 12, border: `1px solid ${theme.border}`, background: theme.subBg }}>
+            <div style={{ fontSize: 10, color: theme.muted }}>{item.label}</div>
+            <div style={{ fontSize: 20, fontWeight: 800, color: item.color, marginTop: 2 }}>{item.val}</div>
+          </div>
+        ))}
+      </div>
+
+      <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
+        <line x1={padX} y1={zeroY} x2={width - padX} y2={zeroY} stroke={theme.border} strokeDasharray="3 3" strokeWidth="1" />
+        <polyline fill="none" stroke={theme.ctl} strokeWidth="2.4" points={buildPoints('ctl')} />
+        <polyline fill="none" stroke={theme.atl} strokeWidth="2.2" points={buildPoints('atl')} />
+        <polyline fill="none" stroke={theme.tsb} strokeWidth="2" points={buildPoints('tsb')} />
+        {series.map((d, i) => (
+          <text key={d.day} x={toX(i)} y={height - 2} textAnchor="middle" fontSize="9" fill={theme.muted}>{d.day}</text>
+        ))}
+      </svg>
+
+      <div style={{ marginTop: 8, fontSize: 11, color: theme.muted, textAlign: 'right' }}>
+        {isSample ? '※未連携のためサンプル表示（GAS拡張後に実データ反映）' : '※Intervals.icu 実データ連携中'}
+      </div>
+    </div>
+  );
+}
+
 export default function Home() {
+  const [activeTab, setActiveTab] = useState('coach');
   const [themeMode, setThemeMode] = useState('light');
+  const [mode, setMode] = useState('balanced');
   const [apiKey, setApiKey] = useState('');
   const [intervalsAthleteId, setIntervalsAthleteId] = useState('');
   const [intervalsApiKey, setIntervalsApiKey] = useState('');
 
   const [showSettings, setShowSettings] = useState(false);
-  const [showNote, setShowNote] = useState(false);
   const [input, setInput] = useState('');
   const [noteContext, setNoteContext] = useState('');
+  const [raceContext, setRaceContext] = useState('');
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState('');
-  const [reports, setReports] = useState([
-    {
-      id: 'welcome',
-      title: 'Briefing',
-      meta: 'Ready',
-      query: '',
-      text: '右上の「連携・API設定」からGemini APIキーを設定してください。Intervals.icuのAthlete IDとAPIキーを入れると、あなたのコンディションを反映したブリーフィングを作成します。',
-      isError: false,
-    },
-  ]);
+  const [reports, setReports] = useState([WELCOME_REPORT]);
 
   useEffect(() => {
     const savedTheme = localStorage.getItem(STORAGE_KEYS.theme);
-    if (savedTheme === 'light' || savedTheme === 'dark') {
-      setThemeMode(savedTheme);
-    }
+    if (savedTheme === 'light' || savedTheme === 'dark') setThemeMode(savedTheme);
+
+    const savedMode = localStorage.getItem(STORAGE_KEYS.mode);
+    if (savedMode === 'balanced' || savedMode === 'strict') setMode(savedMode);
+
     const savedGemini = localStorage.getItem(STORAGE_KEYS.geminiKey) || '';
     const savedAthleteId = localStorage.getItem(STORAGE_KEYS.intervalsAthleteId) || '';
     const savedIntervalsKey = localStorage.getItem(STORAGE_KEYS.intervalsApiKey) || '';
@@ -145,8 +205,23 @@ export default function Home() {
     setIntervalsAthleteId(savedAthleteId);
     setIntervalsApiKey(savedIntervalsKey);
 
+    try {
+      const savedHistory = JSON.parse(localStorage.getItem(STORAGE_KEYS.history) || '[]');
+      if (Array.isArray(savedHistory) && savedHistory.length > 0) {
+        setReports(savedHistory);
+      }
+    } catch {
+      // ignore
+    }
+
     if (!savedGemini) setShowSettings(true);
   }, []);
+
+  const persistReports = (next) => {
+    const trimmed = next.slice(0, 30);
+    setReports(trimmed);
+    localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(trimmed));
+  };
 
   const t = THEMES[themeMode];
   const isIntervalsLinked = Boolean(intervalsAthleteId.trim() && intervalsApiKey.trim());
@@ -155,6 +230,11 @@ export default function Home() {
     const next = themeMode === 'light' ? 'dark' : 'light';
     setThemeMode(next);
     localStorage.setItem(STORAGE_KEYS.theme, next);
+  };
+
+  const changeMode = (nextMode) => {
+    setMode(nextMode);
+    localStorage.setItem(STORAGE_KEYS.mode, nextMode);
   };
 
   const saveSettings = () => {
@@ -169,6 +249,10 @@ export default function Home() {
     setIntervalsApiKey('');
     localStorage.removeItem(STORAGE_KEYS.intervalsAthleteId);
     localStorage.removeItem(STORAGE_KEYS.intervalsApiKey);
+  };
+
+  const clearHistory = () => {
+    persistReports([WELCOME_REPORT]);
   };
 
   const handleCopy = async (id, text) => {
@@ -188,15 +272,10 @@ export default function Home() {
     if (lower.endsWith('.gpx') || lower.endsWith('.tcx') || lower.endsWith('.csv') || lower.endsWith('.txt')) {
       const raw = await file.text();
       const snippet = raw.slice(0, 2500);
-      setNoteContext((prev) =>
-        [prev.trim(), `[${file.name}]\n${snippet}`].filter(Boolean).join('\n\n')
-      );
+      setNoteContext((prev) => [prev.trim(), `[${file.name}]\n${snippet}`].filter(Boolean).join('\n\n'));
     } else {
-      setNoteContext((prev) =>
-        [prev.trim(), `[ファイル: ${file.name}]`].filter(Boolean).join('\n\n')
-      );
+      setNoteContext((prev) => [prev.trim(), `[ファイル: ${file.name}]`].filter(Boolean).join('\n\n'));
     }
-    setShowNote(true);
     e.target.value = '';
   };
 
@@ -210,23 +289,27 @@ export default function Home() {
       return;
     }
     if (!GAS_URL) {
-      setReports((prev) => [
-        {
-          id: String(Date.now()),
-          title: 'Config Error',
-          meta: 'ENV',
-          query: trimmed,
-          text: 'Vercelの環境変数 NEXT_PUBLIC_GAS_URL が未設定です。',
-          isError: true,
-        },
-        ...prev,
+      persistReports([
+        { id: String(Date.now()), tab: activeTab, title: 'Config Error', meta: 'ENV', query: trimmed, text: 'Vercelの環境変数 NEXT_PUBLIC_GAS_URL が未設定です。', isError: true },
+        ...reports,
       ]);
       return;
     }
 
-    const combinedMessage = noteContext.trim()
-      ? `${trimmed}\n\n【補足メモ・ログ抜粋】\n${noteContext.trim()}`
-      : trimmed;
+    const recentHistoryText = reports
+      .filter((r) => !r.isError && r.id !== 'welcome')
+      .slice(0, 3)
+      .reverse()
+      .map((r) => `過去の質問: ${r.query}\n過去の回答要点: ${String(r.text).slice(0, 220)}`)
+      .join('\n\n');
+
+    const extraParts = [];
+    if (activeTab === 'log' && noteContext.trim()) extraParts.push(`【添付ログ・メモ】\n${noteContext.trim()}`);
+    if (activeTab === 'race' && raceContext.trim()) extraParts.push(`【レース・通過計画メモ】\n${raceContext.trim()}`);
+    if (activeTab === 'coach' && noteContext.trim()) extraParts.push(`【補足メモ】\n${noteContext.trim()}`);
+    if (recentHistoryText) extraParts.push(`【直近の会話文脈】\n${recentHistoryText}`);
+
+    const combinedMessage = [trimmed, ...extraParts].join('\n\n');
 
     setLoading(true);
     const nowLabel = new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
@@ -238,6 +321,7 @@ export default function Home() {
         body: JSON.stringify({
           message: combinedMessage,
           apiKey: apiKey.trim(),
+          mode,
           intervalsAthleteId: intervalsAthleteId.trim(),
           intervalsApiKey: intervalsApiKey.trim(),
         }),
@@ -246,47 +330,82 @@ export default function Home() {
       const isError = Boolean(data.error);
       const replyText = isError ? `エラー: ${data.error}` : data.reply || '応答が空でした。';
 
-      setReports((prev) => [
-        {
-          id: String(Date.now()),
-          title: isIntervalsLinked ? 'Personal Briefing' : 'Team Knowledge Briefing',
-          meta: nowLabel,
-          query: trimmed,
-          text: replyText,
-          isError,
-        },
-        ...prev,
-      ]);
+      const newReport = {
+        id: String(Date.now()),
+        tab: activeTab,
+        title: activeTab === 'log' ? 'Log Analysis' : activeTab === 'race' ? 'Race Strategy' : mode === 'strict' ? 'Strict Briefing' : 'Coach Briefing',
+        meta: nowLabel,
+        query: trimmed,
+        text: replyText,
+        isError,
+      };
+      persistReports([newReport, ...reports]);
       setInput('');
     } catch (err) {
-      setReports((prev) => [
-        {
-          id: String(Date.now()),
-          title: 'Network Error',
-          meta: nowLabel,
-          query: trimmed,
-          text: `通信エラー: ${err.message}`,
-          isError: true,
-        },
-        ...prev,
+      persistReports([
+        { id: String(Date.now()), tab: activeTab, title: 'Network Error', meta: nowLabel, query: trimmed, text: `通信エラー: ${err.message}`, isError: true },
+        ...reports,
       ]);
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div
+  const renderQueryForm = (placeholder) => (
+    <form
+      onSubmit={handleSubmit}
       style={{
-        minHeight: '100vh',
-        background: t.bg,
-        color: t.text,
-        fontFamily: 'system-ui, -apple-system, sans-serif',
-        padding: '24px 16px',
-        transition: 'background 0.2s, color 0.2s',
+        padding: 14,
+        borderRadius: 16,
+        border: `1px solid ${t.border}`,
+        background: t.card,
+        boxShadow: t.shadow,
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: 10,
       }}
     >
-      <div style={{ maxWidth: 920, margin: '0 auto' }}>
+      <input
+        type="text"
+        value={input}
+        onChange={(e) => setInput(e.target.value)}
+        placeholder={placeholder}
+        style={{
+          flex: '1 1 220px',
+          minWidth: 0,
+          padding: '12px 14px',
+          borderRadius: 12,
+          border: `1px solid ${t.border}`,
+          background: t.inputBg,
+          color: t.text,
+          fontSize: 14,
+        }}
+      />
+      <button
+        type="submit"
+        disabled={loading}
+        style={{
+          padding: '12px 20px',
+          borderRadius: 12,
+          border: 'none',
+          background: t.accent,
+          color: t.accentText,
+          fontWeight: 700,
+          fontSize: 14,
+          cursor: 'pointer',
+          opacity: loading ? 0.7 : 1,
+        }}
+      >
+        {loading ? '分析中...' : '相談する'}
+      </button>
+    </form>
+  );
+
+  const visibleReports = reports.filter((r) => (activeTab === 'coach' ? true : r.tab === activeTab || r.id === 'welcome'));
+
+  return (
+    <div style={{ minHeight: '100vh', background: t.bg, color: t.text, fontFamily: 'system-ui, -apple-system, sans-serif', padding: '16px 12px' }}>
+      <div style={{ maxWidth: 1040, margin: '0 auto' }}>
         <header
           style={{
             display: 'flex',
@@ -294,7 +413,7 @@ export default function Home() {
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 12,
-            padding: '16px 20px',
+            padding: '14px 18px',
             borderRadius: 16,
             border: `1px solid ${t.border}`,
             background: t.card,
@@ -304,8 +423,9 @@ export default function Home() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <div
               style={{
-                width: 40,
-                height: 40,
+                minWidth: 54,
+                height: 38,
+                padding: '0 10px',
                 borderRadius: 12,
                 background: 'linear-gradient(135deg, #0d9488, #06b6d4)',
                 color: '#ffffff',
@@ -313,14 +433,15 @@ export default function Home() {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: 13,
+                fontSize: 12,
+                letterSpacing: '0.04em',
               }}
             >
-              100M
+              T100M
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span style={{ fontWeight: 700, fontSize: 16, color: t.text }}>Team100mile</span>
+                <span style={{ fontWeight: 700, fontSize: 16 }}>Team100mile</span>
                 <span
                   style={{
                     fontSize: 11,
@@ -331,275 +452,177 @@ export default function Home() {
                     border: `1px solid ${isIntervalsLinked ? t.badgeOkBorder : t.badgeOffBorder}`,
                   }}
                 >
-                  {isIntervalsLinked ? `Intervals: ${intervalsAthleteId.trim()}` : 'Intervals: 未連携'}
+                  {isIntervalsLinked ? `Intervals: ${intervalsAthleteId.trim()}` : '未連携'}
                 </span>
               </div>
-              <div style={{ fontSize: 12, color: t.muted }}>Team Know-How & Individual Telemetry</div>
+              <div style={{ fontSize: 11, color: t.muted }}>Private AI Coach · Telemetry & Know-How</div>
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              title="テーマ切替"
-              style={{
-                padding: '8px 12px',
-                borderRadius: 10,
-                border: `1px solid ${t.border}`,
-                background: t.subBg,
-                color: t.text,
-                fontSize: 12,
-                cursor: 'pointer',
-              }}
-            >
-              {themeMode === 'light' ? '🌙 ダーク' : '☀️ ライト'}
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', borderRadius: 10, border: `1px solid ${t.border}`, overflow: 'hidden' }}>
+              {[
+                { id: 'balanced', label: 'バランス' },
+                { id: 'strict', label: '厳格' },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => changeMode(m.id)}
+                  style={{
+                    padding: '7px 10px',
+                    border: 'none',
+                    background: mode === m.id ? t.accent : t.subBg,
+                    color: mode === m.id ? t.accentText : t.text,
+                    fontSize: 12,
+                    fontWeight: mode === m.id ? 700 : 500,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <button type="button" onClick={toggleTheme} style={{ padding: '7px 11px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 12, cursor: 'pointer' }}>
+              {themeMode === 'light' ? '🌙' : '☀️'}
             </button>
-            <button
-              type="button"
-              onClick={() => setShowSettings((v) => !v)}
-              style={{
-                padding: '8px 14px',
-                borderRadius: 10,
-                border: `1px solid ${t.border}`,
-                background: t.subBg,
-                color: t.text,
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              {showSettings ? '閉じる' : '連携・API設定'}
+            <button type="button" onClick={() => setShowSettings((v) => !v)} style={{ padding: '7px 13px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+              {showSettings ? '閉じる' : '設定'}
             </button>
           </div>
         </header>
 
         {showSettings && (
-          <section
-            style={{
-              marginTop: 12,
-              padding: 18,
-              borderRadius: 16,
-              border: `1px solid ${t.border}`,
-              background: t.card,
-              boxShadow: t.shadow,
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <div style={{ fontSize: 13, color: t.muted }}>
-                認証情報はブラウザの localStorage にのみ保存されます。
+          <section style={{ marginTop: 12, padding: 16, borderRadius: 16, border: `1px solid ${t.border}`, background: t.card, boxShadow: t.shadow }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12, color: t.muted }}>認証情報と会話履歴はこのブラウザの localStorage に保存されます。</span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" onClick={clearHistory} style={{ padding: '5px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg, color: t.muted, fontSize: 12, cursor: 'pointer' }}>
+                  履歴クリア
+                </button>
+                <button type="button" onClick={clearIntervalsSettings} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid rgba(244,63,94,0.35)', background: 'rgba(244,63,94,0.08)', color: '#e11d48', fontSize: 12, cursor: 'pointer' }}>
+                  Intervalsクリア
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={clearIntervalsSettings}
-                style={{
-                  padding: '6px 10px',
-                  borderRadius: 8,
-                  border: '1px solid rgba(244,63,94,0.35)',
-                  background: 'rgba(244,63,94,0.08)',
-                  color: '#e11d48',
-                  fontSize: 12,
-                  cursor: 'pointer',
-                }}
-              >
-                Intervals連携をクリア
-              </button>
             </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-              <input
-                type="password"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="Gemini API Key（必須）"
-                style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }}
-              />
-              <input
-                type="text"
-                value={intervalsAthleteId}
-                onChange={(e) => setIntervalsAthleteId(e.target.value)}
-                placeholder="Intervals Athlete ID（例: i568972）"
-                style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }}
-              />
-              <input
-                type="password"
-                value={intervalsApiKey}
-                onChange={(e) => setIntervalsApiKey(e.target.value)}
-                placeholder="Intervals API Key（任意）"
-                style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }}
-              />
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+              <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Gemini API Key（必須）" style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+              <input type="text" value={intervalsAthleteId} onChange={(e) => setIntervalsAthleteId(e.target.value)} placeholder="Intervals Athlete ID（例: i568972）" style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+              <input type="password" value={intervalsApiKey} onChange={(e) => setIntervalsApiKey(e.target.value)} placeholder="Intervals API Key（任意）" style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
             </div>
-
             <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                onClick={saveSettings}
-                style={{
-                  padding: '9px 18px',
-                  borderRadius: 10,
-                  border: 'none',
-                  background: t.accent,
-                  color: t.accentText,
-                  fontWeight: 700,
-                  fontSize: 13,
-                  cursor: 'pointer',
-                }}
-              >
-                保存して反映
-              </button>
+              <button type="button" onClick={saveSettings} style={{ padding: '9px 18px', borderRadius: 10, border: 'none', background: t.accent, color: t.accentText, fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>保存して反映</button>
             </div>
           </section>
         )}
 
-        <form
-          onSubmit={handleSubmit}
-          style={{
-            marginTop: 16,
-            padding: 14,
-            borderRadius: 16,
-            border: `1px solid ${t.border}`,
-            background: t.card,
-            boxShadow: t.shadow,
-          }}
-        >
-          <div style={{ display: 'flex', gap: 10 }}>
-            <input
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="練習メニュー、疲労感、レース調整などを相談..."
-              style={{
-                flex: 1,
-                padding: '12px 14px',
-                borderRadius: 12,
-                border: `1px solid ${t.border}`,
-                background: t.inputBg,
-                color: t.text,
-                fontSize: 14,
-              }}
-            />
-            <button
-              type="submit"
-              disabled={loading}
-              style={{
-                padding: '0 20px',
-                borderRadius: 12,
-                border: 'none',
-                background: t.accent,
-                color: t.accentText,
-                fontWeight: 700,
-                fontSize: 14,
-                cursor: 'pointer',
-                opacity: loading ? 0.7 : 1,
-              }}
-            >
-              {loading ? '分析中...' : '分析する'}
-            </button>
-          </div>
-
-          <div style={{ marginTop: 10, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              onClick={() => setShowNote((v) => !v)}
-              style={{
-                padding: '5px 10px',
-                borderRadius: 8,
-                border: `1px solid ${t.border}`,
-                background: t.subBg,
-                color: t.text,
-                fontSize: 12,
-                cursor: 'pointer',
-              }}
-            >
-              {showNote ? 'メモを隠す' : 'メモ・ログ添付'}
-            </button>
-            <label style={{ fontSize: 12, color: t.muted, cursor: 'pointer' }}>
-              ファイル読込（GPX/TCX/CSV/TXT）
-              <input type="file" accept=".gpx,.tcx,.csv,.txt" onChange={handleFileAttach} style={{ display: 'none' }} />
-            </label>
-            {noteContext.trim() && (
+        <nav style={{ marginTop: 14, display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+          {TABS.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
               <button
+                key={tab.id}
                 type="button"
-                onClick={() => setNoteContext('')}
+                onClick={() => setActiveTab(tab.id)}
                 style={{
-                  fontSize: 12,
-                  color: '#e11d48',
-                  background: 'none',
-                  border: 'none',
+                  padding: '10px 8px',
+                  borderRadius: 12,
+                  border: `1px solid ${active ? t.accent : t.border}`,
+                  background: active ? t.accent : t.card,
+                  color: active ? t.accentText : t.text,
                   cursor: 'pointer',
-                  padding: 0,
+                  textAlign: 'center',
+                  boxShadow: t.shadow,
                 }}
               >
-                メモをクリア
+                <div style={{ fontSize: 13, fontWeight: 700 }}>{tab.label}</div>
+                <div style={{ fontSize: 10, opacity: active ? 0.9 : 0.65, marginTop: 2 }}>{tab.desc}</div>
               </button>
-            )}
-          </div>
+            );
+          })}
+        </nav>
 
-          {showNote && (
-            <div style={{ marginTop: 10 }}>
+        <main style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {activeTab === 'condition' && (
+            <section style={{ padding: 18, borderRadius: 16, border: `1px solid ${t.border}`, background: t.card, boxShadow: t.shadow }}>
+              <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>Intervals.icu 負荷推移</div>
+              <LoadChart series={SAMPLE_LOAD_SERIES} theme={t} isSample={!isIntervalsLinked} />
+              <div style={{ marginTop: 14, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <a href="https://intervals.icu" target="_blank" rel="noreferrer" style={{ fontSize: 12, color: t.text, textDecoration: 'none', padding: '6px 12px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg }}>Intervals.icu を開く</a>
+                <a href="https://www.strava.com" target="_blank" rel="noreferrer" style={{ fontSize: 12, color: t.text, textDecoration: 'none', padding: '6px 12px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg }}>Strava</a>
+              </div>
+            </section>
+          )}
+
+          {activeTab === 'log' && (
+            <section style={{ padding: 18, borderRadius: 16, border: `1px solid ${t.border}`, background: t.card, boxShadow: t.shadow }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 14, fontWeight: 700 }}>ログ読込・解析メモ</span>
+                <label style={{ fontSize: 12, color: t.accent, cursor: 'pointer', fontWeight: 700 }}>
+                  GPX / TCX / CSV / TXT を読込
+                  <input type="file" accept=".gpx,.tcx,.csv,.txt" onChange={handleFileAttach} style={{ display: 'none' }} />
+                </label>
+              </div>
               <textarea
-                rows={4}
+                rows={5}
                 value={noteContext}
                 onChange={(e) => setNoteContext(e.target.value)}
-                placeholder="脚の張り、睡眠、ログ抜粋など（任意）"
-                style={{
-                  width: '100%',
-                  boxSizing: 'border-box',
-                  padding: 12,
-                  borderRadius: 10,
-                  border: `1px solid ${t.border}`,
-                  background: t.inputBg,
-                  color: t.text,
-                  fontSize: 12,
-                }}
+                placeholder="ファイルを読み込むとここに抜粋が入ります。主観的な疲労感や路面状況も書き足せます。"
+                style={{ width: '100%', boxSizing: 'border-box', padding: 12, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 12 }}
               />
-            </div>
+              {noteContext.trim() && (
+                <div style={{ marginTop: 6, textAlign: 'right' }}>
+                  <button type="button" onClick={() => setNoteContext('')} style={{ fontSize: 12, color: '#e11d48', background: 'none', border: 'none', cursor: 'pointer' }}>クリア</button>
+                </div>
+              )}
+            </section>
           )}
-        </form>
 
-        <main style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {reports.map((rep) => (
+          {activeTab === 'race' && (
+            <section style={{ padding: 18, borderRadius: 16, border: `1px solid ${t.border}`, background: t.card, boxShadow: t.shadow }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 14, fontWeight: 700 }}>レース逆算・通過計画メモ</span>
+                <a href="https://ultrapacer.com" target="_blank" rel="noreferrer" style={{ fontSize: 12, color: t.accent, textDecoration: 'none', fontWeight: 700 }}>UltraPacer を開く</a>
+              </div>
+              <textarea
+                rows={4}
+                value={raceContext}
+                onChange={(e) => setRaceContext(e.target.value)}
+                placeholder="ターゲットレース名、距離・獲得標高、UltraPacer / Ghost Table の通過予定や気になる区間を記入..."
+                style={{ width: '100%', boxSizing: 'border-box', padding: 12, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 12 }}
+              />
+            </section>
+          )}
+
+          {renderQueryForm(
+            activeTab === 'log'
+              ? 'このログの評価と次回の改善点を相談...'
+              : activeTab === 'race'
+              ? '序盤の抑え方、エイド滞在、補給方針を相談...'
+              : activeTab === 'condition'
+              ? '今の疲労度から休養か練習かを相談...'
+              : '練習メニュー、疲労感、ケアなどを相談...'
+          )}
+
+          {visibleReports.map((rep) => (
             <article
               key={rep.id}
               style={{
-                padding: 20,
+                padding: 18,
                 borderRadius: 16,
                 border: `1px solid ${rep.isError ? t.errorBorder : t.border}`,
                 background: rep.isError ? t.errorBg : t.card,
                 boxShadow: t.shadow,
               }}
             >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 8,
-                  paddingBottom: 10,
-                  marginBottom: 12,
-                  borderBottom: `1px solid ${rep.isError ? t.errorBorder : t.border}`,
-                  fontSize: 12,
-                }}
-              >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingBottom: 10, marginBottom: 12, borderBottom: `1px solid ${rep.isError ? t.errorBorder : t.border}`, fontSize: 12, flexWrap: 'wrap' }}>
                 <div>
                   <strong style={{ color: rep.isError ? t.errorText : t.accent }}>{rep.title}</strong>
                   {rep.query && <span style={{ color: t.muted, marginLeft: 8 }}>「{rep.query}」</span>}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <span style={{ color: t.muted }}>{rep.meta}</span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(rep.id, rep.text)}
-                    style={{
-                      padding: '3px 8px',
-                      borderRadius: 6,
-                      border: `1px solid ${t.border}`,
-                      background: t.subBg,
-                      color: t.muted,
-                      fontSize: 11,
-                      cursor: 'pointer',
-                    }}
-                  >
+                  <button type="button" onClick={() => handleCopy(rep.id, rep.text)} style={{ padding: '3px 8px', borderRadius: 6, border: `1px solid ${t.border}`, background: t.subBg, color: t.muted, fontSize: 11, cursor: 'pointer' }}>
                     {copiedId === rep.id ? 'コピー済' : 'コピー'}
                   </button>
                 </div>
