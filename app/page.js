@@ -8,9 +8,109 @@ const STORAGE_KEYS = {
   geminiKey: 'team100mile_gemini_key',
   intervalsAthleteId: 'team100mile_intervals_athlete_id',
   intervalsApiKey: 'team100mile_intervals_api_key',
+  theme: 'team100mile_theme',
 };
 
+const THEMES = {
+  light: {
+    bg: '#f4f7f9',
+    card: '#ffffff',
+    subBg: '#f8fafc',
+    border: '#e2e8f0',
+    text: '#0f172a',
+    muted: '#64748b',
+    accent: '#0d9488',
+    accentText: '#ffffff',
+    inputBg: '#ffffff',
+    shadow: '0 2px 10px rgba(15, 23, 42, 0.05)',
+    badgeOkBg: 'rgba(13, 148, 136, 0.1)',
+    badgeOkText: '#0f766e',
+    badgeOkBorder: 'rgba(13, 148, 136, 0.3)',
+    badgeOffBg: '#f1f5f9',
+    badgeOffText: '#64748b',
+    badgeOffBorder: '#cbd5e1',
+    errorBg: '#fef2f2',
+    errorBorder: '#fecaca',
+    errorText: '#991b1b',
+  },
+  dark: {
+    bg: '#070b14',
+    card: '#0f172a',
+    subBg: '#020617',
+    border: '#1e293b',
+    text: '#e2e8f0',
+    muted: '#94a3b8',
+    accent: '#22d3ee',
+    accentText: '#020617',
+    inputBg: '#020617',
+    shadow: 'none',
+    badgeOkBg: 'rgba(16, 185, 129, 0.15)',
+    badgeOkText: '#6ee7b7',
+    badgeOkBorder: 'rgba(16, 185, 129, 0.4)',
+    badgeOffBg: '#1e293b',
+    badgeOffText: '#94a3b8',
+    badgeOffBorder: '#334155',
+    errorBg: 'rgba(69, 10, 10, 0.35)',
+    errorBorder: 'rgba(244, 63, 94, 0.45)',
+    errorText: '#fecdd3',
+  },
+};
+
+function renderFormattedText(text, theme) {
+  const lines = String(text || '').split('\n');
+
+  const formatInline = (line) => {
+    const parts = line.split(/(\*\*[^*]+\*\*)/g);
+    return parts.map((part, i) => {
+      if (part.startsWith('**') && part.endsWith('**')) {
+        return (
+          <strong key={i} style={{ color: theme.text, fontWeight: 700 }}>
+            {part.slice(2, -2)}
+          </strong>
+        );
+      }
+      return part;
+    });
+  };
+
+  return lines.map((line, idx) => {
+    const trimmed = line.trim();
+    if (!trimmed) return <div key={idx} style={{ height: 8 }} />;
+    if (trimmed === '---') {
+      return <hr key={idx} style={{ border: 'none', borderTop: `1px solid ${theme.border}`, margin: '12px 0' }} />;
+    }
+    if (trimmed.startsWith('### ')) {
+      return (
+        <h3 key={idx} style={{ fontSize: 15, fontWeight: 700, color: theme.accent, margin: '14px 0 6px' }}>
+          {formatInline(trimmed.slice(4))}
+        </h3>
+      );
+    }
+    if (trimmed.startsWith('## ')) {
+      return (
+        <h2 key={idx} style={{ fontSize: 16, fontWeight: 700, color: theme.text, margin: '16px 0 6px' }}>
+          {formatInline(trimmed.slice(3))}
+        </h2>
+      );
+    }
+    if (trimmed.startsWith('* ') || trimmed.startsWith('- ')) {
+      return (
+        <div key={idx} style={{ display: 'flex', gap: 8, marginLeft: 4, marginBottom: 4 }}>
+          <span style={{ color: theme.accent }}>•</span>
+          <span>{formatInline(trimmed.slice(2))}</span>
+        </div>
+      );
+    }
+    return (
+      <div key={idx} style={{ marginBottom: 4 }}>
+        {formatInline(line)}
+      </div>
+    );
+  });
+}
+
 export default function Home() {
+  const [themeMode, setThemeMode] = useState('light');
   const [apiKey, setApiKey] = useState('');
   const [intervalsAthleteId, setIntervalsAthleteId] = useState('');
   const [intervalsApiKey, setIntervalsApiKey] = useState('');
@@ -20,18 +120,23 @@ export default function Home() {
   const [input, setInput] = useState('');
   const [noteContext, setNoteContext] = useState('');
   const [loading, setLoading] = useState(false);
+  const [copiedId, setCopiedId] = useState('');
   const [reports, setReports] = useState([
     {
       id: 'welcome',
       title: 'Briefing',
       meta: 'Ready',
       query: '',
-      text: '右上の「連携・API設定」からGemini APIキーを設定してください。Intervals.icuのIDとAPIキーを入れると、あなたのコンディションを反映したブリーフィングを出します。',
+      text: '右上の「連携・API設定」からGemini APIキーを設定してください。Intervals.icuのAthlete IDとAPIキーを入れると、あなたのコンディションを反映したブリーフィングを作成します。',
       isError: false,
     },
   ]);
 
   useEffect(() => {
+    const savedTheme = localStorage.getItem(STORAGE_KEYS.theme);
+    if (savedTheme === 'light' || savedTheme === 'dark') {
+      setThemeMode(savedTheme);
+    }
     const savedGemini = localStorage.getItem(STORAGE_KEYS.geminiKey) || '';
     const savedAthleteId = localStorage.getItem(STORAGE_KEYS.intervalsAthleteId) || '';
     const savedIntervalsKey = localStorage.getItem(STORAGE_KEYS.intervalsApiKey) || '';
@@ -43,7 +148,14 @@ export default function Home() {
     if (!savedGemini) setShowSettings(true);
   }, []);
 
+  const t = THEMES[themeMode];
   const isIntervalsLinked = Boolean(intervalsAthleteId.trim() && intervalsApiKey.trim());
+
+  const toggleTheme = () => {
+    const next = themeMode === 'light' ? 'dark' : 'light';
+    setThemeMode(next);
+    localStorage.setItem(STORAGE_KEYS.theme, next);
+  };
 
   const saveSettings = () => {
     localStorage.setItem(STORAGE_KEYS.geminiKey, apiKey.trim());
@@ -57,6 +169,16 @@ export default function Home() {
     setIntervalsApiKey('');
     localStorage.removeItem(STORAGE_KEYS.intervalsAthleteId);
     localStorage.removeItem(STORAGE_KEYS.intervalsApiKey);
+  };
+
+  const handleCopy = async (id, text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(''), 1500);
+    } catch {
+      // ignore
+    }
   };
 
   const handleFileAttach = async (e) => {
@@ -157,10 +279,11 @@ export default function Home() {
     <div
       style={{
         minHeight: '100vh',
-        background: '#070b14',
-        color: '#e2e8f0',
+        background: t.bg,
+        color: t.text,
         fontFamily: 'system-ui, -apple-system, sans-serif',
         padding: '24px 16px',
+        transition: 'background 0.2s, color 0.2s',
       }}
     >
       <div style={{ maxWidth: 920, margin: '0 auto' }}>
@@ -173,8 +296,9 @@ export default function Home() {
             gap: 12,
             padding: '16px 20px',
             borderRadius: 16,
-            border: '1px solid #1e293b',
-            background: '#0f172a',
+            border: `1px solid ${t.border}`,
+            background: t.card,
+            boxShadow: t.shadow,
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -183,8 +307,8 @@ export default function Home() {
                 width: 40,
                 height: 40,
                 borderRadius: 12,
-                background: 'linear-gradient(135deg, #34d399, #22d3ee)',
-                color: '#020617',
+                background: 'linear-gradient(135deg, #0d9488, #06b6d4)',
+                color: '#ffffff',
                 fontWeight: 800,
                 display: 'flex',
                 alignItems: 'center',
@@ -196,39 +320,58 @@ export default function Home() {
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span style={{ fontWeight: 700, fontSize: 16, color: '#f8fafc' }}>Team100mile</span>
+                <span style={{ fontWeight: 700, fontSize: 16, color: t.text }}>Team100mile</span>
                 <span
                   style={{
                     fontSize: 11,
                     padding: '2px 10px',
                     borderRadius: 999,
-                    background: isIntervalsLinked ? 'rgba(16,185,129,0.15)' : '#1e293b',
-                    color: isIntervalsLinked ? '#6ee7b7' : '#94a3b8',
-                    border: `1px solid ${isIntervalsLinked ? 'rgba(16,185,129,0.4)' : '#334155'}`,
+                    background: isIntervalsLinked ? t.badgeOkBg : t.badgeOffBg,
+                    color: isIntervalsLinked ? t.badgeOkText : t.badgeOffText,
+                    border: `1px solid ${isIntervalsLinked ? t.badgeOkBorder : t.badgeOffBorder}`,
                   }}
                 >
                   {isIntervalsLinked ? `Intervals: ${intervalsAthleteId.trim()}` : 'Intervals: 未連携'}
                 </span>
               </div>
-              <div style={{ fontSize: 12, color: '#94a3b8' }}>Team Know-How & Individual Telemetry</div>
+              <div style={{ fontSize: 12, color: t.muted }}>Team Know-How & Individual Telemetry</div>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowSettings((v) => !v)}
-            style={{
-              padding: '8px 14px',
-              borderRadius: 10,
-              border: '1px solid #334155',
-              background: '#1e293b',
-              color: '#f8fafc',
-              fontSize: 12,
-              cursor: 'pointer',
-            }}
-          >
-            {showSettings ? '閉じる' : '連携・API設定'}
-          </button>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title="テーマ切替"
+              style={{
+                padding: '8px 12px',
+                borderRadius: 10,
+                border: `1px solid ${t.border}`,
+                background: t.subBg,
+                color: t.text,
+                fontSize: 12,
+                cursor: 'pointer',
+              }}
+            >
+              {themeMode === 'light' ? '🌙 ダーク' : '☀️ ライト'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSettings((v) => !v)}
+              style={{
+                padding: '8px 14px',
+                borderRadius: 10,
+                border: `1px solid ${t.border}`,
+                background: t.subBg,
+                color: t.text,
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              {showSettings ? '閉じる' : '連携・API設定'}
+            </button>
+          </div>
         </header>
 
         {showSettings && (
@@ -237,12 +380,13 @@ export default function Home() {
               marginTop: 12,
               padding: 18,
               borderRadius: 16,
-              border: '1px solid #1e293b',
-              background: '#0f172a',
+              border: `1px solid ${t.border}`,
+              background: t.card,
+              boxShadow: t.shadow,
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <div style={{ fontSize: 13, color: '#cbd5e1' }}>
+              <div style={{ fontSize: 13, color: t.muted }}>
                 認証情報はブラウザの localStorage にのみ保存されます。
               </div>
               <button
@@ -251,9 +395,9 @@ export default function Home() {
                 style={{
                   padding: '6px 10px',
                   borderRadius: 8,
-                  border: '1px solid rgba(244,63,94,0.4)',
-                  background: 'rgba(244,63,94,0.12)',
-                  color: '#fda4af',
+                  border: '1px solid rgba(244,63,94,0.35)',
+                  background: 'rgba(244,63,94,0.08)',
+                  color: '#e11d48',
                   fontSize: 12,
                   cursor: 'pointer',
                 }}
@@ -268,21 +412,21 @@ export default function Home() {
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
                 placeholder="Gemini API Key（必須）"
-                style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #334155', background: '#020617', color: '#fff' }}
+                style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }}
               />
               <input
                 type="text"
                 value={intervalsAthleteId}
                 onChange={(e) => setIntervalsAthleteId(e.target.value)}
                 placeholder="Intervals Athlete ID（例: i568972）"
-                style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #334155', background: '#020617', color: '#fff' }}
+                style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }}
               />
               <input
                 type="password"
                 value={intervalsApiKey}
                 onChange={(e) => setIntervalsApiKey(e.target.value)}
                 placeholder="Intervals API Key（任意）"
-                style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #334155', background: '#020617', color: '#fff' }}
+                style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }}
               />
             </div>
 
@@ -294,8 +438,8 @@ export default function Home() {
                   padding: '9px 18px',
                   borderRadius: 10,
                   border: 'none',
-                  background: '#34d399',
-                  color: '#020617',
+                  background: t.accent,
+                  color: t.accentText,
                   fontWeight: 700,
                   fontSize: 13,
                   cursor: 'pointer',
@@ -313,8 +457,9 @@ export default function Home() {
             marginTop: 16,
             padding: 14,
             borderRadius: 16,
-            border: '1px solid #1e293b',
-            background: '#0f172a',
+            border: `1px solid ${t.border}`,
+            background: t.card,
+            boxShadow: t.shadow,
           }}
         >
           <div style={{ display: 'flex', gap: 10 }}>
@@ -327,9 +472,9 @@ export default function Home() {
                 flex: 1,
                 padding: '12px 14px',
                 borderRadius: 12,
-                border: '1px solid #334155',
-                background: '#020617',
-                color: '#fff',
+                border: `1px solid ${t.border}`,
+                background: t.inputBg,
+                color: t.text,
                 fontSize: 14,
               }}
             />
@@ -340,11 +485,12 @@ export default function Home() {
                 padding: '0 20px',
                 borderRadius: 12,
                 border: 'none',
-                background: '#22d3ee',
-                color: '#020617',
+                background: t.accent,
+                color: t.accentText,
                 fontWeight: 700,
                 fontSize: 14,
                 cursor: 'pointer',
+                opacity: loading ? 0.7 : 1,
               }}
             >
               {loading ? '分析中...' : '分析する'}
@@ -358,19 +504,35 @@ export default function Home() {
               style={{
                 padding: '5px 10px',
                 borderRadius: 8,
-                border: '1px solid #334155',
-                background: '#020617',
-                color: '#cbd5e1',
+                border: `1px solid ${t.border}`,
+                background: t.subBg,
+                color: t.text,
                 fontSize: 12,
                 cursor: 'pointer',
               }}
             >
               {showNote ? 'メモを隠す' : 'メモ・ログ添付'}
             </button>
-            <label style={{ fontSize: 12, color: '#94a3b8', cursor: 'pointer' }}>
+            <label style={{ fontSize: 12, color: t.muted, cursor: 'pointer' }}>
               ファイル読込（GPX/TCX/CSV/TXT）
               <input type="file" accept=".gpx,.tcx,.csv,.txt" onChange={handleFileAttach} style={{ display: 'none' }} />
             </label>
+            {noteContext.trim() && (
+              <button
+                type="button"
+                onClick={() => setNoteContext('')}
+                style={{
+                  fontSize: 12,
+                  color: '#e11d48',
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  padding: 0,
+                }}
+              >
+                メモをクリア
+              </button>
+            )}
           </div>
 
           {showNote && (
@@ -385,9 +547,9 @@ export default function Home() {
                   boxSizing: 'border-box',
                   padding: 12,
                   borderRadius: 10,
-                  border: '1px solid #334155',
-                  background: '#020617',
-                  color: '#e2e8f0',
+                  border: `1px solid ${t.border}`,
+                  background: t.inputBg,
+                  color: t.text,
                   fontSize: 12,
                 }}
               />
@@ -402,34 +564,36 @@ export default function Home() {
               style={{
                 padding: 20,
                 borderRadius: 16,
-                border: `1px solid ${rep.isError ? 'rgba(244,63,94,0.45)' : '#1e293b'}`,
-                background: rep.isError ? 'rgba(69,10,10,0.35)' : '#0f172a',
+                border: `1px solid ${rep.isError ? t.errorBorder : t.border}`,
+                background: rep.isError ? t.errorBg : t.card,
+                boxShadow: t.shadow,
               }}
             >
               <div
                 style={{
                   display: 'flex',
                   justifyContent: 'space-between',
+                  alignItems: 'center',
                   gap: 8,
                   paddingBottom: 10,
                   marginBottom: 12,
-                  borderBottom: '1px solid #1e293b',
+                  borderBottom: `1px solid ${rep.isError ? t.errorBorder : t.border}`,
                   fontSize: 12,
                 }}
               >
                 <div>
-                  <strong style={{ color: '#34d399' }}>{rep.title}</strong>
-                  {rep.query && <span style={{ color: '#94a3b8', marginLeft: 8 }}>「{rep.query}」</span>}
+                  <strong style={{ color: rep.isError ? t.errorText : t.accent }}>{rep.title}</strong>
+                  {rep.query && <span style={{ color: t.muted, marginLeft: 8 }}>「{rep.query}」</span>}
                 </div>
-                <span style={{ color: '#64748b' }}>{rep.meta}</span>
-              </div>
-              <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.75, fontSize: 14, color: '#e2e8f0' }}>
-                {rep.text}
-              </div>
-            </article>
-          ))}
-        </main>
-      </div>
-    </div>
-  );
-}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span style={{ color: t.muted }}>{rep.meta}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(rep.id, rep.text)}
+                    style={{
+                      padding: '3px 8px',
+                      borderRadius: 6,
+                      border: `1px solid ${t.border}`,
+                      background: t.subBg,
+                      color: t.muted,
+                      fontSize: 11,
