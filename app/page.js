@@ -597,3 +597,20 @@ export default function Home() {
                       background: t.subBg,
                       color: t.muted,
                       fontSize: 11,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {copiedId === rep.id ? 'コピー済' : 'コピー'}
+                  </button>
+                </div>
+              </div>
+              <div style={{ lineHeight: 1.75, fontSize: 14, color: rep.isError ? t.errorText : t.text }}>
+                {renderFormattedText(rep.text, t)}
+              </div>
+            </article>
+          ))}
+        </main>
+      </div>
+    </div>
+  );
+}
