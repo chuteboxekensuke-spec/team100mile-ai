@@ -37,15 +37,34 @@ const SAMPLE_LOAD_SERIES = [
 ];
 
 const WELCOME_REPORT = {
-  id: 'welcome', tab: 'coach', title: 'Coach Briefing', meta: 'Ready', query: '',
-  text: 'T100M へようこそ。右上の「設定」から Gemini API キーを登録してください。', isError: false,
+  id: 'welcome',
+  tab: 'coach',
+  title: 'Coach Briefing',
+  meta: 'Ready',
+  query: '',
+  text: 'T100M へようこそ。右上の「設定」から Gemini API キーを登録してください。Intervals.icu の Athlete ID と API キーも入れると、今週・今月の累積距離/標高/Load とコンディションを踏まえたブリーフィングを作成します。',
+  isError: false,
 };
 
 const OVERLAY_COLORS = ['#e11d48', '#2563eb', '#0d9488', '#d97706', '#7c3aed', '#059669'];
 
 const THEMES = {
-  light: { bg: '#f4f7f9', card: '#ffffff', subBg: '#f8fafc', border: '#e2e8f0', text: '#0f172a', muted: '#64748b', accent: '#0d9488', accentText: '#ffffff', inputBg: '#ffffff', shadow: '0 2px 10px rgba(15,23,42,0.05)', badgeOkBg: 'rgba(13,148,136,0.1)', badgeOkText: '#0f766e', badgeOkBorder: 'rgba(13,148,136,0.3)', badgeOffBg: '#f1f5f9', badgeOffText: '#64748b', badgeOffBorder: '#cbd5e1', errorBg: '#fef2f2', errorBorder: '#fecaca', errorText: '#991b1b', ctl: '#0d9488', atl: '#f59e0b', tsb: '#2563eb', hr: '#e11d48' },
-  dark: { bg: '#070b14', card: '#0f172a', subBg: '#020617', border: '#1e293b', text: '#e2e8f0', muted: '#94a3b8', accent: '#22d3ee', accentText: '#020617', inputBg: '#020617', shadow: 'none', badgeOkBg: 'rgba(16,185,129,0.15)', badgeOkText: '#6ee7b7', badgeOkBorder: 'rgba(16,185,129,0.4)', badgeOffBg: '#1e293b', badgeOffText: '#94a3b8', badgeOffBorder: '#334155', errorBg: 'rgba(69,10,10,0.35)', errorBorder: 'rgba(244,63,94,0.45)', errorText: '#fecdd3', ctl: '#2dd4bf', atl: '#fbbf24', tsb: '#60a5fa', hr: '#fb7185' },
+  light: {
+    bg: '#f4f7f9', card: '#ffffff', subBg: '#f8fafc', border: '#e2e8f0', text: '#0f172a', muted: '#64748b',
+    accent: '#0d9488', accentText: '#ffffff', inputBg: '#ffffff', shadow: '0 2px 10px rgba(15,23,42,0.05)',
+    badgeOkBg: 'rgba(13,148,136,0.1)', badgeOkText: '#0f766e', badgeOkBorder: 'rgba(13,148,136,0.3)',
+    badgeOffBg: '#f1f5f9', badgeOffText: '#64748b', badgeOffBorder: '#cbd5e1',
+    errorBg: '#fef2f2', errorBorder: '#fecaca', errorText: '#991b1b',
+    ctl: '#0d9488', atl: '#f59e0b', tsb: '#2563eb', hr: '#e11d48',
+  },
+  dark: {
+    bg: '#070b14', card: '#0f172a', subBg: '#020617', border: '#1e293b', text: '#e2e8f0', muted: '#94a3b8',
+    accent: '#22d3ee', accentText: '#020617', inputBg: '#020617', shadow: 'none',
+    badgeOkBg: 'rgba(16,185,129,0.15)', badgeOkText: '#6ee7b7', badgeOkBorder: 'rgba(16,185,129,0.4)',
+    badgeOffBg: '#1e293b', badgeOffText: '#94a3b8', badgeOffBorder: '#334155',
+    errorBg: 'rgba(69,10,10,0.35)', errorBorder: 'rgba(244,63,94,0.45)', errorText: '#fecdd3',
+    ctl: '#2dd4bf', atl: '#fbbf24', tsb: '#60a5fa', hr: '#fb7185',
+  },
 };
 
 const formatDuration = (sec) => (!sec || sec <= 0 ? '-' : `${Math.floor(sec / 3600)}h${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}m`);
@@ -164,10 +183,12 @@ function ActivityMetricsChart({ logs, activeLogId, theme }) {
   const ys = series.flatMap((s) => s.pts.map((d) => d.y)), minY = Math.min(...ys), spanY = Math.max(1, Math.max(...ys) - minY);
   return (
     <div style={{ padding: 12, borderRadius: 12, border: `1px solid ${theme.border}`, background: theme.subBg }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-        <button type="button" onClick={() => setOverlayAll((v) => !v)} style={{ fontSize: 11, cursor: 'pointer' }}>{overlayAll ? '重ね表示中' : '単体表示中'}</button>
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, gap: 6, flexWrap: 'wrap' }}>
+        <button type="button" onClick={() => setOverlayAll((v) => !v)} style={{ padding: '4px 10px', borderRadius: 8, border: `1px solid ${theme.border}`, background: theme.card, color: theme.text, fontSize: 11, cursor: 'pointer' }}>{overlayAll ? '重ね表示中' : '単体表示中'}</button>
         <div style={{ display: 'flex', gap: 4 }}>
-          {[['hr', '心拍'], ['pace', 'ペース'], ['power', 'パワー'], ['alt', '標高']].map(([k, l]) => <button key={k} type="button" onClick={() => setMetric(k)} style={{ fontSize: 11, cursor: 'pointer' }}>{l}</button>)}
+          {[['hr', '心拍'], ['pace', 'ペース'], ['power', 'パワー'], ['alt', '標高']].map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setMetric(k)} style={{ padding: '4px 9px', borderRadius: 8, border: `1px solid ${metric === k ? theme.accent : theme.border}`, background: metric === k ? theme.accent : theme.card, color: metric === k ? theme.accentText : theme.text, fontSize: 11, cursor: 'pointer' }}>{l}</button>
+          ))}
         </div>
       </div>
       <svg viewBox="0 0 640 160" style={{ width: '100%', height: 'auto' }}>
@@ -177,10 +198,31 @@ function ActivityMetricsChart({ logs, activeLogId, theme }) {
   );
 }
 
+function renderFormattedText(text, theme) {
+  const lines = String(text || '').split('\n');
+  const formatInline = (line) =>
+    line.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+      part.startsWith('**') && part.endsWith('**')
+        ? <strong key={i} style={{ color: theme.text, fontWeight: 700 }}>{part.slice(2, -2)}</strong>
+        : part
+    );
+  return lines.map((line, idx) => {
+    const trimmed = line.trim();
+    if (!trimmed) return <div key={idx} style={{ height: 8 }} />;
+    if (trimmed === '---') return <hr key={idx} style={{ border: 'none', borderTop: `1px solid ${theme.border}`, margin: '12px 0' }} />;
+    if (trimmed.startsWith('### ')) return <h3 key={idx} style={{ fontSize: 15, fontWeight: 700, color: theme.accent, margin: '12px 0 6px' }}>{formatInline(trimmed.slice(4))}</h3>;
+    if (trimmed.startsWith('## ')) return <h2 key={idx} style={{ fontSize: 16, fontWeight: 700, color: theme.text, margin: '14px 0 6px' }}>{formatInline(trimmed.slice(3))}</h2>;
+    if (trimmed.startsWith('* ') || trimmed.startsWith('- ')) {
+      return <div key={idx} style={{ display: 'flex', gap: 8, marginLeft: 4, marginBottom: 4 }}><span style={{ color: theme.accent }}>•</span><span>{formatInline(trimmed.slice(2))}</span></div>;
+    }
+    return <div key={idx} style={{ marginBottom: 4 }}>{formatInline(line)}</div>;
+  });
+}
+
 function PeriodStatsPanel({ stats, theme }) {
   const [granularity, setGranularity] = useState('weekly');
   const [barKey, setBarKey] = useState('distKm');
-  if (!stats) return <div style={{ fontSize: 12, color: theme.muted, marginTop: 12 }}>※「相談する」実行で週別・月別データを取得します。</div>;
+  if (!stats) return <div style={{ fontSize: 12, color: theme.muted, marginTop: 14, paddingTop: 14, borderTop: `1px solid ${theme.border}` }}>※「相談する」実行で週別・月別データを取得します。</div>;
   const series = granularity === 'monthly' ? (stats.monthlySeries || []) : (stats.weeklySeries || []);
   const maxVal = Math.max(1, ...series.map((w) => Number(w[barKey]) || 0));
   return (
@@ -194,20 +236,20 @@ function PeriodStatsPanel({ stats, theme }) {
           </div>
         ))}
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, gap: 6, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: 4 }}>
-          {[['weekly', '週別'], ['monthly', '月別']].map(([id, l]) => <button key={id} type="button" onClick={() => setGranularity(id)} style={{ fontSize: 11, cursor: 'pointer' }}>{l}</button>)}
+          {[['weekly', '週別'], ['monthly', '月別']].map(([id, l]) => <button key={id} type="button" onClick={() => setGranularity(id)} style={{ padding: '3px 8px', borderRadius: 6, border: `1px solid ${granularity === id ? theme.accent : theme.border}`, background: granularity === id ? theme.accent : theme.subBg, color: granularity === id ? theme.accentText : theme.text, fontSize: 11, cursor: 'pointer' }}>{l}</button>)}
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
-          {[['distKm', '距離'], ['elevM', '標高'], ['load', 'Load']].map(([k, l]) => <button key={k} type="button" onClick={() => setBarKey(k)} style={{ fontSize: 10, cursor: 'pointer' }}>{l}</button>)}
+          {[['distKm', '距離'], ['elevM', '標高'], ['load', 'Load']].map(([k, l]) => <button key={k} type="button" onClick={() => setBarKey(k)} style={{ padding: '2px 7px', borderRadius: 6, border: `1px solid ${barKey === k ? theme.accent : theme.border}`, background: barKey === k ? theme.accent : theme.subBg, color: barKey === k ? theme.accentText : theme.muted, fontSize: 10, cursor: 'pointer' }}>{l}</button>)}
         </div>
       </div>
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 5, height: 80 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 5, height: 84, paddingTop: 8 }}>
         {series.map((w) => {
           const v = Number(w[barKey]) || 0;
           return (
             <div key={w.month || w.week} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-              <div style={{ width: '100%', height: 52, display: 'flex', alignItems: 'flex-end' }}><div style={{ width: '100%', height: `${Math.max(4, Math.round((v / maxVal) * 100))}%`, background: theme.accent }} /></div>
+              <div style={{ width: '100%', height: 54, display: 'flex', alignItems: 'flex-end' }}><div style={{ width: '100%', height: `${Math.max(4, Math.round((v / maxVal) * 100))}%`, background: theme.accent, borderRadius: '4px 4px 0 0' }} /></div>
               <div style={{ fontSize: 9, color: theme.muted }}>{w.month || w.week}</div>
             </div>
           );
@@ -233,12 +275,12 @@ function LoadChart({ series, theme, isSample }) {
           </div>
         ))}
       </div>
-      <svg viewBox="0 0 360 148" style={{ width: '100%', height: 'auto' }}>
+      <svg viewBox="0 0 360 148" style={{ width: '100%', height: 'auto', display: 'block' }}>
         <polyline fill="none" stroke={theme.ctl} strokeWidth="2.4" points={pts('ctl')} />
         <polyline fill="none" stroke={theme.atl} strokeWidth="2.2" points={pts('atl')} />
         <polyline fill="none" stroke={theme.tsb} strokeWidth="2" points={pts('tsb')} />
       </svg>
-      <div style={{ fontSize: 11, color: theme.muted, textAlign: 'right' }}>{isSample ? '※サンプル表示' : '※Intervals.icu 連携中'}</div>
+      <div style={{ marginTop: 8, fontSize: 11, color: theme.muted, textAlign: 'right' }}>{isSample ? '※サンプル表示' : '※Intervals.icu 連携中'}</div>
     </div>
   );
 }
@@ -266,6 +308,7 @@ export default function Home() {
   const [raceContext, setRaceContext] = useState('');
   const [attachedLogs, setAttachedLogs] = useState([]);
   const [selectedLogId, setSelectedLogId] = useState('');
+  const [copiedId, setCopiedId] = useState('');
   const [loading, setLoading] = useState(false);
   const [reports, setReports] = useState([WELCOME_REPORT]);
   const t = THEMES[themeMode];
@@ -342,6 +385,25 @@ export default function Home() {
     setShowSettings(false);
   };
 
+  const clearHistory = async () => {
+    setReports([WELCOME_REPORT]);
+    localStorage.setItem(STORAGE_KEYS.history, JSON.stringify([WELCOME_REPORT]));
+    if (supabase && session?.user) await supabase.from('coach_reports').delete().eq('user_id', session.user.id);
+  };
+
+  const clearIntervals = async () => {
+    setIntervalsAthleteId(''); setIntervalsApiKey(''); setLoadSeries([]); setPeriodStats(null);
+    localStorage.removeItem(STORAGE_KEYS.intervalsAthleteId); localStorage.removeItem(STORAGE_KEYS.intervalsApiKey);
+    localStorage.removeItem(STORAGE_KEYS.loadSeries); localStorage.removeItem(STORAGE_KEYS.periodStats);
+    if (supabase && session?.user) {
+      await supabase.from('user_preferences').upsert({ user_id: session.user.id, theme: themeMode, mode, intervals_athlete_id: '', gemini_key: apiKey.trim(), intervals_api_key: '', updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+    }
+  };
+
+  const handleCopy = async (id, text) => {
+    try { await navigator.clipboard.writeText(text); setCopiedId(id); setTimeout(() => setCopiedId(''), 1500); } catch {}
+  };
+
   const handleFileAttach = async (e) => {
     const files = Array.from(e.target.files || []);
     const parsed = [];
@@ -375,75 +437,128 @@ export default function Home() {
     } finally { setLoading(false); }
   };
 
-  if (authChecking) return <div style={{ minHeight: '100vh', background: t.bg, color: t.muted, padding: 24 }}>読み込み中...</div>;
+  if (authChecking) return <div style={{ minHeight: '100vh', background: t.bg, color: t.muted, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>読み込み中...</div>;
   if (supabase && !session) {
     return (
       <div style={{ minHeight: '100vh', background: t.bg, color: t.text, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-        <form onSubmit={handleAuthSubmit} style={{ width: '100%', maxWidth: 380, padding: 24, borderRadius: 16, background: t.card, color: t.text, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ fontWeight: 700, fontSize: 16, color: t.text }}>Team100mile ログイン</div>
-          <input type="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="メール" required style={{ padding: 10, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
-          <input type="password" value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="パスワード" required style={{ padding: 10, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+        <form onSubmit={handleAuthSubmit} style={{ width: '100%', maxWidth: 400, padding: 24, borderRadius: 16, background: t.card, color: t.text, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
+            <div style={{ minWidth: 50, height: 36, padding: '0 10px', borderRadius: 10, background: 'linear-gradient(135deg,#0d9488,#06b6d4)', color: '#fff', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12 }}>T100M</div>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 16, color: t.text }}>Team100mile</div>
+              <div style={{ fontSize: 11, color: t.muted }}>メンバー限定ログイン</div>
+            </div>
+          </div>
+          <input type="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="メールアドレス" required style={{ padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+          <input type="password" value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="パスワード（6文字以上）" required style={{ padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
           {authError && <div style={{ color: t.errorText, background: t.errorBg, border: `1px solid ${t.errorBorder}`, padding: '8px 10px', borderRadius: 8, fontSize: 12 }}>{authError}</div>}
           {authMessage && <div style={{ color: t.badgeOkText, background: t.badgeOkBg, border: `1px solid ${t.badgeOkBorder}`, padding: '8px 10px', borderRadius: 8, fontSize: 12 }}>{authMessage}</div>}
-          <button type="submit" disabled={authLoading} style={{ padding: 11, background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>{authLoading ? '処理中...' : authMode === 'login' ? 'ログイン' : '新規登録'}</button>
-          <button type="button" onClick={() => { setAuthMode((m) => (m === 'login' ? 'signup' : 'login')); setAuthError(''); setAuthMessage(''); }} style={{ background: 'none', border: 'none', color: t.accent, cursor: 'pointer', fontSize: 12 }}>モード切替</button>
+          <button type="submit" disabled={authLoading} style={{ padding: 12, background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>{authLoading ? '処理中...' : authMode === 'login' ? 'ログイン' : '新規登録'}</button>
+          <button type="button" onClick={() => { setAuthMode((m) => (m === 'login' ? 'signup' : 'login')); setAuthError(''); setAuthMessage(''); }} style={{ background: 'none', border: 'none', color: t.accent, cursor: 'pointer', fontSize: 12 }}>{authMode === 'login' ? '初回利用の方（新規登録）はこちら' : 'すでにアカウントをお持ちの方（ログイン）'}</button>
         </form>
       </div>
     );
   }
 
+  const isIntervalsLinked = Boolean(intervalsAthleteId.trim() && intervalsApiKey.trim());
   const activeLog = attachedLogs.find((x) => x.id === selectedLogId) || attachedLogs[0] || null;
 
   return (
-    <div style={{ minHeight: '100vh', background: t.bg, color: t.text, padding: 16 }}>
+    <div style={{ minHeight: '100vh', background: t.bg, color: t.text, padding: '16px 12px' }}>
       <div style={{ maxWidth: 1080, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 14, borderRadius: 16, background: t.card, border: `1px solid ${t.border}` }}>
-          <strong>Team100mile</strong>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" onClick={() => setMode((m) => (m === 'balanced' ? 'strict' : 'balanced'))}>{mode}</button>
-            <button type="button" onClick={() => setThemeMode((m) => (m === 'light' ? 'dark' : 'light'))}>テーマ</button>
-            <button type="button" onClick={() => setShowSettings((v) => !v)}>設定</button>
-            <button type="button" onClick={async () => { await supabase?.auth.signOut(); setSession(null); }}>ログアウト</button>
+        <header style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '14px 18px', borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div style={{ minWidth: 54, height: 38, padding: '0 10px', borderRadius: 12, background: 'linear-gradient(135deg,#0d9488,#06b6d4)', color: '#fff', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12 }}>T100M</div>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: 16 }}>Team100mile</strong>
+                <span style={{ fontSize: 11, padding: '2px 10px', borderRadius: 999, background: isIntervalsLinked ? t.badgeOkBg : t.badgeOffBg, color: isIntervalsLinked ? t.badgeOkText : t.badgeOffText, border: `1px solid ${isIntervalsLinked ? t.badgeOkBorder : t.badgeOffBorder}` }}>
+                  {isIntervalsLinked ? `Intervals: ${intervalsAthleteId.trim()}` : '未連携'}
+                </span>
+              </div>
+              <div style={{ fontSize: 11, color: t.muted }}>{session?.user?.email || 'Private AI Coach'}</div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', borderRadius: 10, border: `1px solid ${t.border}`, overflow: 'hidden' }}>
+              {[['balanced', 'バランス'], ['strict', '厳格']].map(([id, label]) => (
+                <button key={id} type="button" onClick={() => setMode(id)} style={{ padding: '7px 10px', border: 'none', background: mode === id ? t.accent : t.subBg, color: mode === id ? t.accentText : t.text, fontSize: 12, fontWeight: mode === id ? 700 : 500, cursor: 'pointer' }}>{label}</button>
+              ))}
+            </div>
+            <button type="button" onClick={() => setThemeMode((m) => (m === 'light' ? 'dark' : 'light'))} style={{ padding: '7px 11px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 12, cursor: 'pointer' }}>{themeMode === 'light' ? '🌙' : '☀️'}</button>
+            <button type="button" onClick={() => setShowSettings((v) => !v)} style={{ padding: '7px 13px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>{showSettings ? '閉じる' : '設定'}</button>
+            <button type="button" onClick={async () => { await supabase?.auth.signOut(); setSession(null); }} style={{ padding: '7px 11px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.subBg, color: t.muted, fontSize: 12, cursor: 'pointer' }}>ログアウト</button>
           </div>
         </header>
 
         {showSettings && (
-          <div style={{ padding: 14, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, display: 'grid', gap: 8 }}>
-            <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Gemini API Key" style={{ padding: 9, borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
-            <input type="text" value={intervalsAthleteId} onChange={(e) => setIntervalsAthleteId(e.target.value)} placeholder="Intervals Athlete ID" style={{ padding: 9, borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
-            <input type="password" value={intervalsApiKey} onChange={(e) => setIntervalsApiKey(e.target.value)} placeholder="Intervals API Key" style={{ padding: 9, borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
-            <button type="button" onClick={saveSettings} style={{ padding: 9, background: t.accent, color: t.accentText, border: 'none', borderRadius: 8, fontWeight: 700, cursor: 'pointer' }}>保存</button>
-          </div>
+          <section style={{ padding: 16, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12, color: t.muted }}>APIキー・連携設定（ブラウザ自動補完を抑制しています）</span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" onClick={clearHistory} style={{ padding: '5px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg, color: t.muted, fontSize: 12, cursor: 'pointer' }}>履歴クリア</button>
+                <button type="button" onClick={clearIntervals} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid rgba(244,63,94,0.35)', background: 'rgba(244,63,94,0.08)', color: '#e11d48', fontSize: 12, cursor: 'pointer' }}>Intervalsクリア</button>
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 10 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: t.muted }}>
+                Gemini API Key（必須）
+                <input type="password" autoComplete="new-password" name="t100m_gemini_key" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="AIza..." style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: t.muted }}>
+                Intervals Athlete ID
+                <input type="text" autoComplete="off" name="t100m_athlete_id" value={intervalsAthleteId} onChange={(e) => setIntervalsAthleteId(e.target.value)} placeholder="例: i568972" style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: t.muted }}>
+                Intervals API Key（任意）
+                <input type="password" autoComplete="new-password" name="t100m_intervals_key" value={intervalsApiKey} onChange={(e) => setIntervalsApiKey(e.target.value)} placeholder="API Key" style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+              </label>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button type="button" onClick={saveSettings} style={{ padding: '9px 18px', background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>保存</button>
+            </div>
+          </section>
         )}
 
-        <nav style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 8 }}>
-          {TABS.map((tab) => <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} style={{ padding: 12, borderRadius: 12, border: `1px solid ${activeTab === tab.id ? t.accent : t.border}`, background: activeTab === tab.id ? t.accent : t.card, color: activeTab === tab.id ? t.accentText : t.text, fontWeight: 700, cursor: 'pointer' }}>{tab.label}</button>)}
+        <nav style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 10 }}>
+          {TABS.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} style={{ padding: '12px 14px', borderRadius: 14, border: `1px solid ${active ? t.accent : t.border}`, background: active ? t.accent : t.card, color: active ? t.accentText : t.text, textAlign: 'left', cursor: 'pointer', boxShadow: t.shadow }}>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{tab.label}</div>
+                <div style={{ fontSize: 11, opacity: active ? 0.9 : 0.7, marginTop: 2 }}>{tab.desc}</div>
+              </button>
+            );
+          })}
         </nav>
 
-        <main style={{ display: 'grid', gridTemplateColumns: '1.7fr 1fr', gap: 14, alignItems: 'start' }}>
+        <main style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.7fr) minmax(290px,1fr)', gap: 14, alignItems: 'start' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {activeTab === 'log' && (
-              <div style={{ padding: 14, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ padding: 14, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <input type="file" accept=".tcx,.gpx,.csv,.txt" multiple onChange={handleFileAttach} />
                 {activeLog && <><LeafletRouteMap coords={activeLog.coords} theme={t} /><ActivityMetricsChart logs={attachedLogs} activeLogId={activeLog.id} theme={t} /></>}
                 <textarea value={noteContext} onChange={(e) => setNoteContext(e.target.value)} placeholder="ログメモ" rows={2} style={{ padding: 10, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
               </div>
             )}
             {activeTab === 'race' && <textarea value={raceContext} onChange={(e) => setRaceContext(e.target.value)} placeholder="レース計画メモ" rows={3} style={{ padding: 12, borderRadius: 12, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />}
-            <form onSubmit={handleSubmit} style={{ display: 'flex', gap: 8, padding: 12, borderRadius: 16, background: t.card, border: `1px solid ${t.border}` }}>
-              <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="相談を入力..." style={{ flex: 1, padding: 10, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
-              <button type="submit" disabled={loading} style={{ padding: '10px 18px', background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>{loading ? '分析中...' : '相談する'}</button>
+            <form onSubmit={handleSubmit} style={{ display: 'flex', gap: 8, padding: 12, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow }}>
+              <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="相談を入力..." style={{ flex: 1, padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+              <button type="submit" disabled={loading} style={{ padding: '11px 18px', background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>{loading ? '分析中...' : '相談する'}</button>
             </form>
             {reports.filter((r) => activeTab === 'coach' || r.tab === activeTab || r.id === 'welcome').map((r) => (
-              <article key={r.id} style={{ padding: 16, borderRadius: 16, background: t.card, border: `1px solid ${t.border}` }}>
-                <div style={{ fontWeight: 700, color: t.accent, marginBottom: 6 }}>{r.title} <span style={{ fontSize: 11, color: t.muted }}>{r.meta}</span></div>
-                {r.query && <div style={{ fontSize: 12, color: t.muted, marginBottom: 8 }}>Q: {r.query}</div>}
-                <div style={{ whiteSpace: 'pre-wrap', fontSize: 14, lineHeight: 1.7 }}>{r.text}</div>
+              <article key={r.id} style={{ padding: 18, borderRadius: 16, background: r.isError ? t.errorBg : t.card, border: `1px solid ${r.isError ? t.errorBorder : t.border}`, boxShadow: t.shadow }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                  <div style={{ fontWeight: 700, color: r.isError ? t.errorText : t.accent }}>{r.title} <span style={{ fontSize: 11, color: t.muted, fontWeight: 400 }}>{r.meta}</span></div>
+                  <button type="button" onClick={() => handleCopy(r.id, r.text)} style={{ padding: '4px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 11, cursor: 'pointer' }}>{copiedId === r.id ? 'コピー済' : 'コピー'}</button>
+                </div>
+                {r.query && <div style={{ fontSize: 12, color: t.muted, marginBottom: 10, paddingBottom: 8, borderBottom: `1px solid ${t.border}` }}>Q: {r.query}</div>}
+                <div style={{ fontSize: 14, lineHeight: 1.7, color: r.isError ? t.errorText : t.text }}>{renderFormattedText(r.text, t)}</div>
               </article>
             ))}
           </div>
-          <aside style={{ padding: 14, borderRadius: 16, background: t.card, border: `1px solid ${t.border}` }}>
-            <div style={{ fontWeight: 700, marginBottom: 8 }}>Training Load</div>
+          <aside style={{ padding: 16, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow }}>
+            <div style={{ fontWeight: 700, marginBottom: 10 }}>Training Load</div>
             <LoadChart series={loadSeries} theme={t} isSample={!loadSeries.length} />
             <PeriodStatsPanel stats={periodStats} theme={t} />
           </aside>
