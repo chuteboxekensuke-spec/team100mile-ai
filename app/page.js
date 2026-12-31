@@ -11,6 +11,7 @@ const STORAGE_KEYS = {
   theme: 'team100mile_theme',
   mode: 'team100mile_mode',
   history: 'team100mile_chat_history',
+  loadSeries: 'team100mile_load_series',
 };
 
 const TABS = [
@@ -97,7 +98,11 @@ function renderFormattedText(text, theme) {
     const parts = line.split(/(\*\*[^*]+\*\*)/g);
     return parts.map((part, i) => {
       if (part.startsWith('**') && part.endsWith('**')) {
-        return <strong key={i} style={{ color: theme.text, fontWeight: 700 }}>{part.slice(2, -2)}</strong>;
+        return (
+          <strong key={i} style={{ color: theme.text, fontWeight: 700 }}>
+            {part.slice(2, -2)}
+          </strong>
+        );
       }
       return part;
     });
@@ -110,10 +115,18 @@ function renderFormattedText(text, theme) {
       return <hr key={idx} style={{ border: 'none', borderTop: `1px solid ${theme.border}`, margin: '12px 0' }} />;
     }
     if (trimmed.startsWith('### ')) {
-      return <h3 key={idx} style={{ fontSize: 15, fontWeight: 700, color: theme.accent, margin: '14px 0 6px' }}>{formatInline(trimmed.slice(4))}</h3>;
+      return (
+        <h3 key={idx} style={{ fontSize: 15, fontWeight: 700, color: theme.accent, margin: '14px 0 6px' }}>
+          {formatInline(trimmed.slice(4))}
+        </h3>
+      );
     }
     if (trimmed.startsWith('## ')) {
-      return <h2 key={idx} style={{ fontSize: 16, fontWeight: 700, color: theme.text, margin: '16px 0 6px' }}>{formatInline(trimmed.slice(3))}</h2>;
+      return (
+        <h2 key={idx} style={{ fontSize: 16, fontWeight: 700, color: theme.text, margin: '16px 0 6px' }}>
+          {formatInline(trimmed.slice(3))}
+        </h2>
+      );
     }
     if (trimmed.startsWith('* ') || trimmed.startsWith('- ')) {
       return (
@@ -123,7 +136,11 @@ function renderFormattedText(text, theme) {
         </div>
       );
     }
-    return <div key={idx} style={{ marginBottom: 4 }}>{formatInline(line)}</div>;
+    return (
+      <div key={idx} style={{ marginBottom: 4 }}>
+        {formatInline(line)}
+      </div>
+    );
   });
 }
 
@@ -132,15 +149,18 @@ function LoadChart({ series, theme, isSample }) {
   const height = 148;
   const padX = 24;
   const padY = 18;
-  const vals = series.flatMap((d) => [d.ctl, d.atl, d.tsb]);
-  const minVal = Math.min(-20, ...vals);
-  const maxVal = Math.max(90, ...vals);
+  const safeSeries = Array.isArray(series) && series.length > 0 ? series : SAMPLE_LOAD_SERIES;
+
+  const vals = safeSeries.flatMap((d) => [d.ctl, d.atl, d.tsb].filter((v) => typeof v === 'number'));
+  const minVal = Math.min(-20, ...(vals.length ? vals : [0]));
+  const maxVal = Math.max(90, ...(vals.length ? vals : [100]));
   const span = Math.max(1, maxVal - minVal);
-  const toX = (i) => padX + (i / Math.max(1, series.length - 1)) * (width - padX * 2);
+
+  const toX = (i) => padX + (i / Math.max(1, safeSeries.length - 1)) * (width - padX * 2);
   const toY = (v) => padY + (1 - (v - minVal) / span) * (height - padY * 2);
-  const buildPoints = (key) => series.map((d, i) => `${toX(i)},${toY(d[key])}`).join(' ');
+  const buildPoints = (key) => safeSeries.map((d, i) => `${toX(i)},${toY(d[key])}`).join(' ');
   const zeroY = toY(0);
-  const latest = series[series.length - 1];
+  const latest = safeSeries[safeSeries.length - 1];
 
   return (
     <div>
@@ -150,7 +170,15 @@ function LoadChart({ series, theme, isSample }) {
           { label: 'ATL（疲労）', val: latest.atl, color: theme.atl },
           { label: 'TSB（調子）', val: latest.tsb, color: theme.tsb },
         ].map((item) => (
-          <div key={item.label} style={{ padding: '10px 12px', borderRadius: 12, border: `1px solid ${theme.border}`, background: theme.subBg }}>
+          <div
+            key={item.label}
+            style={{
+              padding: '10px 12px',
+              borderRadius: 12,
+              border: `1px solid ${theme.border}`,
+              background: theme.subBg,
+            }}
+          >
             <div style={{ fontSize: 10, color: theme.muted }}>{item.label}</div>
             <div style={{ fontSize: 20, fontWeight: 800, color: item.color, marginTop: 2 }}>{item.val}</div>
           </div>
@@ -162,13 +190,15 @@ function LoadChart({ series, theme, isSample }) {
         <polyline fill="none" stroke={theme.ctl} strokeWidth="2.4" points={buildPoints('ctl')} />
         <polyline fill="none" stroke={theme.atl} strokeWidth="2.2" points={buildPoints('atl')} />
         <polyline fill="none" stroke={theme.tsb} strokeWidth="2" points={buildPoints('tsb')} />
-        {series.map((d, i) => (
-          <text key={d.day} x={toX(i)} y={height - 2} textAnchor="middle" fontSize="9" fill={theme.muted}>{d.day}</text>
+        {safeSeries.map((d, i) => (
+          <text key={`${d.day}-${i}`} x={toX(i)} y={height - 2} textAnchor="middle" fontSize="9" fill={theme.muted}>
+            {d.day}
+          </text>
         ))}
       </svg>
 
       <div style={{ marginTop: 8, fontSize: 11, color: theme.muted, textAlign: 'right' }}>
-        {isSample ? '※未連携のためサンプル表示（GAS拡張後に実データ反映）' : '※Intervals.icu 実データ連携中'}
+        {isSample ? '※未取得のためサンプル表示（分析実行で実データ反映）' : '※Intervals.icu 実データ連携中'}
       </div>
     </div>
   );
@@ -181,6 +211,7 @@ export default function Home() {
   const [apiKey, setApiKey] = useState('');
   const [intervalsAthleteId, setIntervalsAthleteId] = useState('');
   const [intervalsApiKey, setIntervalsApiKey] = useState('');
+  const [loadSeries, setLoadSeries] = useState([]);
 
   const [showSettings, setShowSettings] = useState(false);
   const [input, setInput] = useState('');
@@ -209,6 +240,15 @@ export default function Home() {
       const savedHistory = JSON.parse(localStorage.getItem(STORAGE_KEYS.history) || '[]');
       if (Array.isArray(savedHistory) && savedHistory.length > 0) {
         setReports(savedHistory);
+      }
+    } catch {
+      // ignore
+    }
+
+    try {
+      const savedSeries = JSON.parse(localStorage.getItem(STORAGE_KEYS.loadSeries) || '[]');
+      if (Array.isArray(savedSeries) && savedSeries.length > 0) {
+        setLoadSeries(savedSeries);
       }
     } catch {
       // ignore
@@ -247,8 +287,10 @@ export default function Home() {
   const clearIntervalsSettings = () => {
     setIntervalsAthleteId('');
     setIntervalsApiKey('');
+    setLoadSeries([]);
     localStorage.removeItem(STORAGE_KEYS.intervalsAthleteId);
     localStorage.removeItem(STORAGE_KEYS.intervalsApiKey);
+    localStorage.removeItem(STORAGE_KEYS.loadSeries);
   };
 
   const clearHistory = () => {
@@ -290,7 +332,15 @@ export default function Home() {
     }
     if (!GAS_URL) {
       persistReports([
-        { id: String(Date.now()), tab: activeTab, title: 'Config Error', meta: 'ENV', query: trimmed, text: 'Vercelの環境変数 NEXT_PUBLIC_GAS_URL が未設定です。', isError: true },
+        {
+          id: String(Date.now()),
+          tab: activeTab,
+          title: 'Config Error',
+          meta: 'ENV',
+          query: trimmed,
+          text: 'Vercelの環境変数 NEXT_PUBLIC_GAS_URL が未設定です。',
+          isError: true,
+        },
         ...reports,
       ]);
       return;
@@ -330,10 +380,22 @@ export default function Home() {
       const isError = Boolean(data.error);
       const replyText = isError ? `エラー: ${data.error}` : data.reply || '応答が空でした。';
 
+      if (!isError && Array.isArray(data.loadSeries) && data.loadSeries.length > 0) {
+        setLoadSeries(data.loadSeries);
+        localStorage.setItem(STORAGE_KEYS.loadSeries, JSON.stringify(data.loadSeries));
+      }
+
       const newReport = {
         id: String(Date.now()),
         tab: activeTab,
-        title: activeTab === 'log' ? 'Log Analysis' : activeTab === 'race' ? 'Race Strategy' : mode === 'strict' ? 'Strict Briefing' : 'Coach Briefing',
+        title:
+          activeTab === 'log'
+            ? 'Log Analysis'
+            : activeTab === 'race'
+            ? 'Race Strategy'
+            : mode === 'strict'
+            ? 'Strict Briefing'
+            : 'Coach Briefing',
         meta: nowLabel,
         query: trimmed,
         text: replyText,
@@ -343,7 +405,15 @@ export default function Home() {
       setInput('');
     } catch (err) {
       persistReports([
-        { id: String(Date.now()), tab: activeTab, title: 'Network Error', meta: nowLabel, query: trimmed, text: `通信エラー: ${err.message}`, isError: true },
+        {
+          id: String(Date.now()),
+          tab: activeTab,
+          title: 'Network Error',
+          meta: nowLabel,
+          query: trimmed,
+          text: `通信エラー: ${err.message}`,
+          isError: true,
+        },
         ...reports,
       ]);
     } finally {
@@ -402,6 +472,7 @@ export default function Home() {
   );
 
   const visibleReports = reports.filter((r) => (activeTab === 'coach' ? true : r.tab === activeTab || r.id === 'welcome'));
+  const activeSeries = loadSeries.length > 0 ? loadSeries : SAMPLE_LOAD_SERIES;
 
   return (
     <div style={{ minHeight: '100vh', background: t.bg, color: t.text, fontFamily: 'system-ui, -apple-system, sans-serif', padding: '16px 12px' }}>
@@ -483,10 +554,18 @@ export default function Home() {
                 </button>
               ))}
             </div>
-            <button type="button" onClick={toggleTheme} style={{ padding: '7px 11px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 12, cursor: 'pointer' }}>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              style={{ padding: '7px 11px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 12, cursor: 'pointer' }}
+            >
               {themeMode === 'light' ? '🌙' : '☀️'}
             </button>
-            <button type="button" onClick={() => setShowSettings((v) => !v)} style={{ padding: '7px 13px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+            <button
+              type="button"
+              onClick={() => setShowSettings((v) => !v)}
+              style={{ padding: '7px 13px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+            >
               {showSettings ? '閉じる' : '設定'}
             </button>
           </div>
@@ -497,10 +576,18 @@ export default function Home() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 12, color: t.muted }}>認証情報と会話履歴はこのブラウザの localStorage に保存されます。</span>
               <div style={{ display: 'flex', gap: 8 }}>
-                <button type="button" onClick={clearHistory} style={{ padding: '5px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg, color: t.muted, fontSize: 12, cursor: 'pointer' }}>
+                <button
+                  type="button"
+                  onClick={clearHistory}
+                  style={{ padding: '5px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg, color: t.muted, fontSize: 12, cursor: 'pointer' }}
+                >
                   履歴クリア
                 </button>
-                <button type="button" onClick={clearIntervalsSettings} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid rgba(244,63,94,0.35)', background: 'rgba(244,63,94,0.08)', color: '#e11d48', fontSize: 12, cursor: 'pointer' }}>
+                <button
+                  type="button"
+                  onClick={clearIntervalsSettings}
+                  style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid rgba(244,63,94,0.35)', background: 'rgba(244,63,94,0.08)', color: '#e11d48', fontSize: 12, cursor: 'pointer' }}
+                >
                   Intervalsクリア
                 </button>
               </div>
@@ -511,7 +598,13 @@ export default function Home() {
               <input type="password" value={intervalsApiKey} onChange={(e) => setIntervalsApiKey(e.target.value)} placeholder="Intervals API Key（任意）" style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
             </div>
             <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
-              <button type="button" onClick={saveSettings} style={{ padding: '9px 18px', borderRadius: 10, border: 'none', background: t.accent, color: t.accentText, fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>保存して反映</button>
+              <button
+                type="button"
+                onClick={saveSettings}
+                style={{ padding: '9px 18px', borderRadius: 10, border: 'none', background: t.accent, color: t.accentText, fontWeight: 700, fontSize: 13, cursor: 'pointer' }}
+              >
+                保存して反映
+              </button>
             </div>
           </section>
         )}
@@ -546,10 +639,14 @@ export default function Home() {
           {activeTab === 'condition' && (
             <section style={{ padding: 18, borderRadius: 16, border: `1px solid ${t.border}`, background: t.card, boxShadow: t.shadow }}>
               <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>Intervals.icu 負荷推移</div>
-              <LoadChart series={SAMPLE_LOAD_SERIES} theme={t} isSample={!isIntervalsLinked} />
+              <LoadChart series={activeSeries} theme={t} isSample={loadSeries.length === 0} />
               <div style={{ marginTop: 14, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <a href="https://intervals.icu" target="_blank" rel="noreferrer" style={{ fontSize: 12, color: t.text, textDecoration: 'none', padding: '6px 12px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg }}>Intervals.icu を開く</a>
-                <a href="https://www.strava.com" target="_blank" rel="noreferrer" style={{ fontSize: 12, color: t.text, textDecoration: 'none', padding: '6px 12px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg }}>Strava</a>
+                <a href="https://intervals.icu" target="_blank" rel="noreferrer" style={{ fontSize: 12, color: t.text, textDecoration: 'none', padding: '6px 12px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg }}>
+                  Intervals.icu を開く
+                </a>
+                <a href="https://www.strava.com" target="_blank" rel="noreferrer" style={{ fontSize: 12, color: t.text, textDecoration: 'none', padding: '6px 12px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg }}>
+                  Strava
+                </a>
               </div>
             </section>
           )}
@@ -572,7 +669,9 @@ export default function Home() {
               />
               {noteContext.trim() && (
                 <div style={{ marginTop: 6, textAlign: 'right' }}>
-                  <button type="button" onClick={() => setNoteContext('')} style={{ fontSize: 12, color: '#e11d48', background: 'none', border: 'none', cursor: 'pointer' }}>クリア</button>
+                  <button type="button" onClick={() => setNoteContext('')} style={{ fontSize: 12, color: '#e11d48', background: 'none', border: 'none', cursor: 'pointer' }}>
+                    クリア
+                  </button>
                 </div>
               )}
             </section>
@@ -582,7 +681,9 @@ export default function Home() {
             <section style={{ padding: 18, borderRadius: 16, border: `1px solid ${t.border}`, background: t.card, boxShadow: t.shadow }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: 14, fontWeight: 700 }}>レース逆算・通過計画メモ</span>
-                <a href="https://ultrapacer.com" target="_blank" rel="noreferrer" style={{ fontSize: 12, color: t.accent, textDecoration: 'none', fontWeight: 700 }}>UltraPacer を開く</a>
+                <a href="https://ultrapacer.com" target="_blank" rel="noreferrer" style={{ fontSize: 12, color: t.accent, textDecoration: 'none', fontWeight: 700 }}>
+                  UltraPacer を開く
+                </a>
               </div>
               <textarea
                 rows={4}
@@ -615,14 +716,38 @@ export default function Home() {
                 boxShadow: t.shadow,
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingBottom: 10, marginBottom: 12, borderBottom: `1px solid ${rep.isError ? t.errorBorder : t.border}`, fontSize: 12, flexWrap: 'wrap' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 8,
+                  paddingBottom: 10,
+                  marginBottom: 12,
+                  borderBottom: `1px solid ${rep.isError ? t.errorBorder : t.border}`,
+                  fontSize: 12,
+                  flexWrap: 'wrap',
+                }}
+              >
                 <div>
                   <strong style={{ color: rep.isError ? t.errorText : t.accent }}>{rep.title}</strong>
                   {rep.query && <span style={{ color: t.muted, marginLeft: 8 }}>「{rep.query}」</span>}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <span style={{ color: t.muted }}>{rep.meta}</span>
-                  <button type="button" onClick={() => handleCopy(rep.id, rep.text)} style={{ padding: '3px 8px', borderRadius: 6, border: `1px solid ${t.border}`, background: t.subBg, color: t.muted, fontSize: 11, cursor: 'pointer' }}>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(rep.id, rep.text)}
+                    style={{
+                      padding: '3px 8px',
+                      borderRadius: 6,
+                      border: `1px solid ${t.border}`,
+                      background: t.subBg,
+                      color: t.muted,
+                      fontSize: 11,
+                      cursor: 'pointer',
+                    }}
+                  >
                     {copiedId === rep.id ? 'コピー済' : 'コピー'}
                   </button>
                 </div>
@@ -636,8 +761,4 @@ export default function Home() {
       </div>
     </div>
   );
-}
-if (Array.isArray(data.loadSeries) && data.loadSeries.length > 0) {
-  setLoadSeries(data.loadSeries);
-  localStorage.setItem(STORAGE_KEYS.loadSeries, JSON.stringify(data.loadSeries));
 }
