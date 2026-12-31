@@ -85,6 +85,13 @@ function haversineM(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function isValidLatLng(lat, lon) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return false;
+  if (lat === 0 && lon === 0) return false;
+  return true;
+}
+
 function parseTcxFull(rawText, fileName) {
   const doc = new DOMParser().parseFromString(rawText, 'application/xml');
   const lapEls = Array.from(doc.getElementsByTagName('Lap'));
@@ -94,15 +101,25 @@ function parseTcxFull(rawText, fileName) {
     totalTimeSec += Number(getTagText(lapEl, 'TotalTimeSeconds')) || 0;
     totalDistM += Number(getTagText(lapEl, 'DistanceMeters')) || 0;
     Array.from(lapEl.getElementsByTagName('Trackpoint')).forEach((tp) => {
-      const lat = Number(getTagText(tp, 'LatitudeDegrees'));
-      const lon = Number(getTagText(tp, 'LongitudeDegrees'));
+      const latRaw = getTagText(tp, 'LatitudeDegrees').trim();
+      const lonRaw = getTagText(tp, 'LongitudeDegrees').trim();
+      const lat = latRaw === '' ? null : Number(latRaw);
+      const lon = lonRaw === '' ? null : Number(lonRaw);
       const hr = Number(getTagText(tp, 'HeartRateBpm')) || null;
       const watts = Number(getTagText(tp, 'Watts')) || null;
       const spd = Number(getTagText(tp, 'Speed')) || null;
       const alt = Number(getTagText(tp, 'AltitudeMeters'));
       const distM = Number(getTagText(tp, 'DistanceMeters'));
       if (Number.isFinite(alt)) { if (prevAlt != null && alt - prevAlt > 0.5) totalElevGainM += alt - prevAlt; prevAlt = alt; }
-      points.push({ lat: Number.isFinite(lat) ? lat : null, lon: Number.isFinite(lon) ? lon : null, distKm: Number.isFinite(distM) ? Number((distM / 1000).toFixed(3)) : null, hr: hr && hr > 30 ? hr : null, watts: watts && watts > 0 ? watts : null, paceSecKm: spd && spd > 0.4 ? Math.min(1800, Math.round(1000 / spd)) : null, alt: Number.isFinite(alt) ? Number(alt.toFixed(1)) : null });
+      points.push({
+        lat: isValidLatLng(lat, lon) ? lat : null,
+        lon: isValidLatLng(lat, lon) ? lon : null,
+        distKm: Number.isFinite(distM) ? Number((distM / 1000).toFixed(3)) : null,
+        hr: hr && hr > 30 ? hr : null,
+        watts: watts && watts > 0 ? watts : null,
+        paceSecKm: spd && spd > 0.4 ? Math.min(1800, Math.round(1000 / spd)) : null,
+        alt: Number.isFinite(alt) ? Number(alt.toFixed(1)) : null,
+      });
     });
   });
   const hrs = points.map((p) => p.hr).filter(Boolean);
@@ -111,7 +128,12 @@ function parseTcxFull(rawText, fileName) {
   const avgW = ws.length ? Math.round(ws.reduce((a, b) => a + b, 0) / ws.length) : null;
   const distKm = Number((totalDistM / 1000).toFixed(2));
   const summary = { fileName, sport: 'TCX', distKm, durationSec: Math.round(totalTimeSec), durationLabel: formatDuration(totalTimeSec), elevGainM: Math.round(totalElevGainM), avgPace: formatPaceSec(totalDistM > 0 ? totalTimeSec / (totalDistM / 1000) : 0), avgHr, avgW, ef: avgW && avgHr ? Number((avgW / avgHr).toFixed(2)) : null };
-  return { summary, compactText: `[TCX:${fileName}] ${distKm}km / ${summary.durationLabel} / D+${summary.elevGainM}m / HR:${avgHr || '-'} / W:${avgW || '-'}`, coords: downsample(points.filter((p) => p.lat != null && p.lon != null).map((p) => [p.lat, p.lon]), 350), chartSeries: downsample(points, 220) };
+  return {
+    summary,
+    compactText: `[TCX:${fileName}] ${distKm}km / ${summary.durationLabel} / D+${summary.elevGainM}m / HR:${avgHr || '-'} / W:${avgW || '-'}`,
+    coords: downsample(points.filter((p) => isValidLatLng(p.lat, p.lon)).map((p) => [p.lat, p.lon]), 350),
+    chartSeries: downsample(points, 220),
+  };
 }
 
 function parseGpxFull(rawText, fileName) {
@@ -119,21 +141,31 @@ function parseGpxFull(rawText, fileName) {
   const points = [];
   let totalDistM = 0, totalElevGainM = 0, prevLat = null, prevLon = null, prevAlt = null, prevMs = null, t0 = null, t1 = null;
   trkpts.forEach((pt) => {
-    const lat = Number(pt.getAttribute('lat')), lon = Number(pt.getAttribute('lon'));
+    const latAttr = pt.getAttribute('lat');
+    const lonAttr = pt.getAttribute('lon');
+    const lat = latAttr == null || latAttr.trim() === '' ? NaN : Number(latAttr);
+    const lon = lonAttr == null || lonAttr.trim() === '' ? NaN : Number(lonAttr);
     const alt = Number(getTagText(pt, 'ele')), ms = Date.parse(getTagText(pt, 'time')) || null;
     const hr = Number(getTagText(pt, 'hr')) || null;
-    if (prevLat != null && Number.isFinite(lat)) {
+    if (prevLat != null && prevLon != null && isValidLatLng(lat, lon)) {
       const seg = haversineM(prevLat, prevLon, lat, lon); totalDistM += seg;
       if (Number.isFinite(alt) && prevAlt != null && alt - prevAlt > 0.5) totalElevGainM += alt - prevAlt;
       points.push({ lat, lon, distKm: Number((totalDistM / 1000).toFixed(3)), hr: hr && hr > 30 ? hr : null, watts: null, paceSecKm: prevMs && ms && ms > prevMs ? Math.min(1800, Math.round(1000 / (seg / ((ms - prevMs) / 1000)))) : null, alt: Number.isFinite(alt) ? Number(alt.toFixed(1)) : null });
     }
-    if (ms && !t0) t0 = ms; if (ms) t1 = ms; prevLat = lat; prevLon = lon; if (Number.isFinite(alt)) prevAlt = alt; if (ms) prevMs = ms;
+    if (ms && !t0) t0 = ms; if (ms) t1 = ms;
+    if (isValidLatLng(lat, lon)) { prevLat = lat; prevLon = lon; }
+    if (Number.isFinite(alt)) prevAlt = alt; if (ms) prevMs = ms;
   });
   const dur = t0 && t1 ? Math.max(0, (t1 - t0) / 1000) : 0, distKm = Number((totalDistM / 1000).toFixed(2));
   const hrs = points.map((p) => p.hr).filter(Boolean);
   const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null;
   const summary = { fileName, sport: 'GPX', distKm, durationSec: Math.round(dur), durationLabel: formatDuration(dur), elevGainM: Math.round(totalElevGainM), avgPace: formatPaceSec(distKm > 0 ? dur / distKm : 0), avgHr };
-  return { summary, compactText: `[GPX:${fileName}] ${distKm}km / ${summary.durationLabel} / D+${summary.elevGainM}m / HR:${avgHr || '-'}`, coords: downsample(points.map((p) => [p.lat, p.lon]), 350), chartSeries: downsample(points, 220) };
+  return {
+    summary,
+    compactText: `[GPX:${fileName}] ${distKm}km / ${summary.durationLabel} / D+${summary.elevGainM}m / HR:${avgHr || '-'}`,
+    coords: downsample(points.filter((p) => isValidLatLng(p.lat, p.lon)).map((p) => [p.lat, p.lon]), 350),
+    chartSeries: downsample(points, 220),
+  };
 }
 
 function parseCsvFull(rawText, fileName) {
@@ -144,10 +176,25 @@ function parseCsvFull(rawText, fileName) {
   const points = lines.slice(1).map((line) => {
     const c = line.split(',');
     const d = distI >= 0 ? Number(c[distI]) : null;
-    return { lat: latI >= 0 ? Number(c[latI]) : null, lon: lonI >= 0 ? Number(c[lonI]) : null, distKm: d != null && Number.isFinite(d) ? (d > 200 ? d / 1000 : d) : null, hr: hrI >= 0 ? Number(c[hrI]) || null : null, watts: wI >= 0 ? Number(c[wI]) || null : null, alt: altI >= 0 ? Number(c[altI]) || null : null };
+    const latVal = latI >= 0 && c[latI]?.trim() !== '' ? Number(c[latI]) : null;
+    const lonVal = lonI >= 0 && c[lonI]?.trim() !== '' ? Number(c[lonI]) : null;
+    const valid = isValidLatLng(latVal, lonVal);
+    return {
+      lat: valid ? latVal : null,
+      lon: valid ? lonVal : null,
+      distKm: d != null && Number.isFinite(d) ? (d > 200 ? d / 1000 : d) : null,
+      hr: hrI >= 0 ? Number(c[hrI]) || null : null,
+      watts: wI >= 0 ? Number(c[wI]) || null : null,
+      alt: altI >= 0 ? Number(c[altI]) || null : null,
+    };
   });
   const distKm = Number(points.reduce((m, p) => (p.distKm > m ? p.distKm : m), 0).toFixed(2));
-  return { summary: { fileName, sport: 'CSV', distKm }, compactText: `[CSV:${fileName}] ${distKm}km`, coords: downsample(points.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon)).map((p) => [p.lat, p.lon]), 350), chartSeries: downsample(points, 220) };
+  return {
+    summary: { fileName, sport: 'CSV', distKm },
+    compactText: `[CSV:${fileName}] ${distKm}km`,
+    coords: downsample(points.filter((p) => isValidLatLng(p.lat, p.lon)).map((p) => [p.lat, p.lon]), 350),
+    chartSeries: downsample(points, 220),
+  };
 }
 
 class MapErrorBoundary extends React.Component {
@@ -181,17 +228,20 @@ function LeafletRouteMap({ coords, theme }) {
   const elRef = useRef(null);
   const mapRef = useRef(null);
 
-  const safeCoords = Array.isArray(coords)
-    ? coords.filter(
-        (pt) =>
-          Array.isArray(pt) &&
-          pt.length >= 2 &&
-          Number.isFinite(pt[0]) &&
-          Number.isFinite(pt[1]) &&
-          Math.abs(pt[0]) <= 90 &&
-          Math.abs(pt[1]) <= 180
-      )
-    : [];
+  const safeCoords = (() => {
+    if (!Array.isArray(coords)) return [];
+    const cleaned = [];
+    for (const pt of coords) {
+      if (!Array.isArray(pt) || pt.length < 2) continue;
+      const lat = Number(pt[0]);
+      const lon = Number(pt[1]);
+      if (!isValidLatLng(lat, lon)) continue;
+      const prev = cleaned[cleaned.length - 1];
+      if (prev && haversineM(prev[0], prev[1], lat, lon) > 50000) continue;
+      cleaned.push([lat, lon]);
+    }
+    return cleaned;
+  })();
 
   useEffect(() => {
     const container = elRef.current;
