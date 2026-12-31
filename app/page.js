@@ -176,6 +176,7 @@ function ActivityMetricsChart({ logs, activeLogId, theme }) {
     </div>
   );
 }
+
 function PeriodStatsPanel({ stats, theme }) {
   const [granularity, setGranularity] = useState('weekly');
   const [barKey, setBarKey] = useState('distKm');
@@ -189,7 +190,7 @@ function PeriodStatsPanel({ stats, theme }) {
           <div key={label} style={{ padding: 10, borderRadius: 12, border: `1px solid ${theme.border}`, background: theme.subBg }}>
             <div style={{ fontSize: 10, color: theme.muted }}>{label}</div>
             <div style={{ fontSize: 16, fontWeight: 800, color: theme.accent }}>{s.distKm} km</div>
-            <div style={{ fontSize: 11 }}>D+{s.elevM}m / Load {s.load}</div>
+            <div style={{ fontSize: 11, color: theme.text }}>D+{s.elevM}m / Load {s.load}</div>
           </div>
         ))}
       </div>
@@ -249,6 +250,7 @@ export default function Home() {
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authError, setAuthError] = useState('');
+  const [authMessage, setAuthMessage] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('coach');
   const [themeMode, setThemeMode] = useState('light');
@@ -272,8 +274,8 @@ export default function Home() {
     if (!supabase || !user) return;
     const { data: pref } = await supabase.from('user_preferences').select('*').eq('user_id', user.id).maybeSingle();
     if (pref) {
-      if (pref.theme) setThemeMode(pref.theme);
-      if (pref.mode) setMode(pref.mode);
+      if (pref.theme === 'light' || pref.theme === 'dark') setThemeMode(pref.theme);
+      if (pref.mode === 'balanced' || pref.mode === 'strict') setMode(pref.mode);
       if (pref.intervals_athlete_id) setIntervalsAthleteId(pref.intervals_athlete_id);
       if (pref.gemini_key) setApiKey(pref.gemini_key);
       if (pref.intervals_api_key) setIntervalsApiKey(pref.intervals_api_key);
@@ -292,17 +294,42 @@ export default function Home() {
     try { const s = JSON.parse(localStorage.getItem(STORAGE_KEYS.loadSeries) || '[]'); if (s.length) setLoadSeries(s); } catch {}
     try { const p = JSON.parse(localStorage.getItem(STORAGE_KEYS.periodStats) || 'null'); if (p?.thisWeek) setPeriodStats(p); } catch {}
     if (!supabase) { setAuthChecking(false); return; }
-    supabase.auth.getSession().then(({ data }) => { setSession(data.session); if (data.session?.user) loadUserData(data.session.user); setAuthChecking(false); });
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      if (data.session?.user) loadUserData(data.session.user);
+      setAuthChecking(false);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      if (nextSession?.user) loadUserData(nextSession.user);
+    });
+    return () => listener?.subscription?.unsubscribe();
   }, [loadUserData]);
 
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
-    setAuthLoading(true); setAuthError('');
+    if (!supabase) { setAuthError('Supabase の環境変数が未設定です。'); return; }
+    const email = authEmail.trim().toLowerCase();
+    if (!email || !authPassword) { setAuthError('メールアドレスとパスワードを入力してください。'); return; }
+    setAuthLoading(true); setAuthError(''); setAuthMessage('');
     try {
-      const email = authEmail.trim().toLowerCase();
-      if (authMode === 'signup') { const { error } = await supabase.auth.signUp({ email, password: authPassword }); if (error) throw error; }
-      else { const { error } = await supabase.auth.signInWithPassword({ email, password: authPassword }); if (error) throw error; }
-    } catch (err) { setAuthError(err.message); } finally { setAuthLoading(false); }
+      if (authMode === 'signup') {
+        const { data, error } = await supabase.auth.signUp({ email, password: authPassword });
+        if (error) throw error;
+        if (data.user && !data.session) setAuthMessage('確認メールを送信しました。メール内のリンクからログインしてください。');
+      } else {
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password: authPassword });
+        if (error) throw error;
+        if (data.user) {
+          const { data: allowed, error: allowErr } = await supabase.from('allowed_members').select('email').eq('email', email).maybeSingle();
+          if (allowErr) throw allowErr;
+          if (!allowed) {
+            await supabase.auth.signOut();
+            throw new Error('このメールアドレスは利用許可リストに登録されていません。');
+          }
+        }
+      }
+    } catch (err) { setAuthError(err.message || '認証に失敗しました。'); } finally { setAuthLoading(false); }
   };
 
   const saveSettings = async () => {
@@ -348,17 +375,20 @@ export default function Home() {
     } finally { setLoading(false); }
   };
 
-  if (authChecking) return <div style={{ padding: 24 }}>読み込み中...</div>;
+  if (authChecking) return <div style={{ minHeight: '100vh', background: t.bg, color: t.muted, padding: 24 }}>読み込み中...</div>;
   if (supabase && !session) {
     return (
-      <form onSubmit={handleAuthSubmit} style={{ maxWidth: 380, margin: '60px auto', padding: 24, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ fontWeight: 700 }}>Team100mile ログイン</div>
-        <input type="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="メール" required style={{ padding: 10 }} />
-        <input type="password" value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="パスワード" required style={{ padding: 10 }} />
-        {authError && <div style={{ color: t.errorText, fontSize: 12 }}>{authError}</div>}
-        <button type="submit" disabled={authLoading} style={{ padding: 11, background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700 }}>{authMode === 'login' ? 'ログイン' : '新規登録'}</button>
-        <button type="button" onClick={() => setAuthMode((m) => (m === 'login' ? 'signup' : 'login'))} style={{ background: 'none', border: 'none', color: t.accent, cursor: 'pointer', fontSize: 12 }}>モード切替</button>
-      </form>
+      <div style={{ minHeight: '100vh', background: t.bg, color: t.text, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+        <form onSubmit={handleAuthSubmit} style={{ width: '100%', maxWidth: 380, padding: 24, borderRadius: 16, background: t.card, color: t.text, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ fontWeight: 700, fontSize: 16, color: t.text }}>Team100mile ログイン</div>
+          <input type="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="メール" required style={{ padding: 10, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+          <input type="password" value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="パスワード" required style={{ padding: 10, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+          {authError && <div style={{ color: t.errorText, background: t.errorBg, border: `1px solid ${t.errorBorder}`, padding: '8px 10px', borderRadius: 8, fontSize: 12 }}>{authError}</div>}
+          {authMessage && <div style={{ color: t.badgeOkText, background: t.badgeOkBg, border: `1px solid ${t.badgeOkBorder}`, padding: '8px 10px', borderRadius: 8, fontSize: 12 }}>{authMessage}</div>}
+          <button type="submit" disabled={authLoading} style={{ padding: 11, background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>{authLoading ? '処理中...' : authMode === 'login' ? 'ログイン' : '新規登録'}</button>
+          <button type="button" onClick={() => { setAuthMode((m) => (m === 'login' ? 'signup' : 'login')); setAuthError(''); setAuthMessage(''); }} style={{ background: 'none', border: 'none', color: t.accent, cursor: 'pointer', fontSize: 12 }}>モード切替</button>
+        </form>
+      </div>
     );
   }
 
@@ -373,20 +403,21 @@ export default function Home() {
             <button type="button" onClick={() => setMode((m) => (m === 'balanced' ? 'strict' : 'balanced'))}>{mode}</button>
             <button type="button" onClick={() => setThemeMode((m) => (m === 'light' ? 'dark' : 'light'))}>テーマ</button>
             <button type="button" onClick={() => setShowSettings((v) => !v)}>設定</button>
+            <button type="button" onClick={async () => { await supabase?.auth.signOut(); setSession(null); }}>ログアウト</button>
           </div>
         </header>
 
         {showSettings && (
           <div style={{ padding: 14, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, display: 'grid', gap: 8 }}>
-            <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Gemini API Key" style={{ padding: 9 }} />
-            <input type="text" value={intervalsAthleteId} onChange={(e) => setIntervalsAthleteId(e.target.value)} placeholder="Intervals Athlete ID" style={{ padding: 9 }} />
-            <input type="password" value={intervalsApiKey} onChange={(e) => setIntervalsApiKey(e.target.value)} placeholder="Intervals API Key" style={{ padding: 9 }} />
-            <button type="button" onClick={saveSettings} style={{ padding: 9, background: t.accent, color: t.accentText, border: 'none', borderRadius: 8, fontWeight: 700 }}>保存</button>
+            <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Gemini API Key" style={{ padding: 9, borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+            <input type="text" value={intervalsAthleteId} onChange={(e) => setIntervalsAthleteId(e.target.value)} placeholder="Intervals Athlete ID" style={{ padding: 9, borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+            <input type="password" value={intervalsApiKey} onChange={(e) => setIntervalsApiKey(e.target.value)} placeholder="Intervals API Key" style={{ padding: 9, borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+            <button type="button" onClick={saveSettings} style={{ padding: 9, background: t.accent, color: t.accentText, border: 'none', borderRadius: 8, fontWeight: 700, cursor: 'pointer' }}>保存</button>
           </div>
         )}
 
         <nav style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 8 }}>
-          {TABS.map((tab) => <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} style={{ padding: 12, borderRadius: 12, border: `1px solid ${activeTab === tab.id ? t.accent : t.border}`, background: activeTab === tab.id ? t.accent : t.card, color: activeTab === tab.id ? t.accentText : t.text, fontWeight: 700 }}>{tab.label}</button>)}
+          {TABS.map((tab) => <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} style={{ padding: 12, borderRadius: 12, border: `1px solid ${activeTab === tab.id ? t.accent : t.border}`, background: activeTab === tab.id ? t.accent : t.card, color: activeTab === tab.id ? t.accentText : t.text, fontWeight: 700, cursor: 'pointer' }}>{tab.label}</button>)}
         </nav>
 
         <main style={{ display: 'grid', gridTemplateColumns: '1.7fr 1fr', gap: 14, alignItems: 'start' }}>
@@ -395,13 +426,13 @@ export default function Home() {
               <div style={{ padding: 14, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <input type="file" accept=".tcx,.gpx,.csv,.txt" multiple onChange={handleFileAttach} />
                 {activeLog && <><LeafletRouteMap coords={activeLog.coords} theme={t} /><ActivityMetricsChart logs={attachedLogs} activeLogId={activeLog.id} theme={t} /></>}
-                <textarea value={noteContext} onChange={(e) => setNoteContext(e.target.value)} placeholder="ログメモ" rows={2} />
+                <textarea value={noteContext} onChange={(e) => setNoteContext(e.target.value)} placeholder="ログメモ" rows={2} style={{ padding: 10, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
               </div>
             )}
-            {activeTab === 'race' && <textarea value={raceContext} onChange={(e) => setRaceContext(e.target.value)} placeholder="レース計画メモ" rows={3} style={{ padding: 12, borderRadius: 12 }} />}
+            {activeTab === 'race' && <textarea value={raceContext} onChange={(e) => setRaceContext(e.target.value)} placeholder="レース計画メモ" rows={3} style={{ padding: 12, borderRadius: 12, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />}
             <form onSubmit={handleSubmit} style={{ display: 'flex', gap: 8, padding: 12, borderRadius: 16, background: t.card, border: `1px solid ${t.border}` }}>
-              <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="相談を入力..." style={{ flex: 1, padding: 10 }} />
-              <button type="submit" disabled={loading} style={{ padding: '10px 18px', background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700 }}>{loading ? '分析中...' : '相談する'}</button>
+              <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="相談を入力..." style={{ flex: 1, padding: 10, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+              <button type="submit" disabled={loading} style={{ padding: '10px 18px', background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>{loading ? '分析中...' : '相談する'}</button>
             </form>
             {reports.filter((r) => activeTab === 'coach' || r.tab === activeTab || r.id === 'welcome').map((r) => (
               <article key={r.id} style={{ padding: 16, borderRadius: 16, background: t.card, border: `1px solid ${t.border}` }}>
