@@ -1,8 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
+import { createClient } from '@supabase/supabase-js';
 
 const GAS_URL = process.env.NEXT_PUBLIC_GAS_URL || '';
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+
+const supabase =
+  SUPABASE_URL && SUPABASE_ANON_KEY
+    ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+    : null;
 
 const STORAGE_KEYS = {
   geminiKey: 'team100mile_gemini_key',
@@ -37,7 +45,7 @@ const WELCOME_REPORT = {
   title: 'Coach Briefing',
   meta: 'Ready',
   query: '',
-  text: 'T100M へようこそ。右上の「設定」から Gemini API キーを登録してください。Intervals.icu の Athlete ID と API キーも入れると、あなたのコンディションを踏まえたブリーフィングを作成します。会話履歴はこの端末のブラウザに自動保存されます。',
+  text: 'T100M へようこそ。右上の「設定」から Gemini API キーを登録してください。Intervals.icu の Athlete ID と API キーも入れると、あなたのコンディションを踏まえたブリーフィングを作成します。会話履歴と設定はあなたのアカウントに自動保存されます。',
   isError: false,
 };
 
@@ -205,6 +213,17 @@ function LoadChart({ series, theme, isSample }) {
 }
 
 export default function Home() {
+  // Auth state
+  const [authChecking, setAuthChecking] = useState(true);
+  const [session, setSession] = useState(null);
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authMessage, setAuthMessage] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+
+  // App state
   const [activeTab, setActiveTab] = useState('coach');
   const [themeMode, setThemeMode] = useState('light');
   const [mode, setMode] = useState('balanced');
@@ -221,6 +240,66 @@ export default function Home() {
   const [copiedId, setCopiedId] = useState('');
   const [reports, setReports] = useState([WELCOME_REPORT]);
 
+  const t = THEMES[themeMode];
+
+  // Supabase から設定・履歴を読み込む
+  const loadUserData = useCallback(async (user) => {
+    if (!supabase || !user) return;
+
+    // 1. user_preferences
+    const { data: pref } = await supabase
+      .from('user_preferences')
+      .select('*')
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (pref) {
+      if (pref.theme === 'light' || pref.theme === 'dark') {
+        setThemeMode(pref.theme);
+        localStorage.setItem(STORAGE_KEYS.theme, pref.theme);
+      }
+      if (pref.mode === 'balanced' || pref.mode === 'strict') {
+        setMode(pref.mode);
+        localStorage.setItem(STORAGE_KEYS.mode, pref.mode);
+      }
+      if (pref.intervals_athlete_id) {
+        setIntervalsAthleteId(pref.intervals_athlete_id);
+        localStorage.setItem(STORAGE_KEYS.intervalsAthleteId, pref.intervals_athlete_id);
+      }
+      if (pref.gemini_key) {
+        setApiKey(pref.gemini_key);
+        localStorage.setItem(STORAGE_KEYS.geminiKey, pref.gemini_key);
+      }
+      if (pref.intervals_api_key) {
+        setIntervalsApiKey(pref.intervals_api_key);
+        localStorage.setItem(STORAGE_KEYS.intervalsApiKey, pref.intervals_api_key);
+      }
+    }
+
+    // 2. coach_reports
+    const { data: rows } = await supabase
+      .from('coach_reports')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(30);
+
+    if (Array.isArray(rows) && rows.length > 0) {
+      const mapped = rows.map((r) => ({
+        id: String(r.id),
+        tab: r.tab || 'coach',
+        title: r.title || 'Coach Briefing',
+        meta: r.meta || '',
+        query: r.query || '',
+        text: r.text || '',
+        isError: Boolean(r.is_error),
+      }));
+      setReports(mapped);
+      localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(mapped));
+    }
+  }, []);
+
+  // 初期認証・ローカルフォールバック読み込み
   useEffect(() => {
     const savedTheme = localStorage.getItem(STORAGE_KEYS.theme);
     if (savedTheme === 'light' || savedTheme === 'dark') setThemeMode(savedTheme);
@@ -238,63 +317,176 @@ export default function Home() {
 
     try {
       const savedHistory = JSON.parse(localStorage.getItem(STORAGE_KEYS.history) || '[]');
-      if (Array.isArray(savedHistory) && savedHistory.length > 0) {
-        setReports(savedHistory);
-      }
+      if (Array.isArray(savedHistory) && savedHistory.length > 0) setReports(savedHistory);
     } catch {
       // ignore
     }
 
     try {
       const savedSeries = JSON.parse(localStorage.getItem(STORAGE_KEYS.loadSeries) || '[]');
-      if (Array.isArray(savedSeries) && savedSeries.length > 0) {
-        setLoadSeries(savedSeries);
-      }
+      if (Array.isArray(savedSeries) && savedSeries.length > 0) setLoadSeries(savedSeries);
     } catch {
       // ignore
     }
 
-    if (!savedGemini) setShowSettings(true);
-  }, []);
+    if (!supabase) {
+      setAuthChecking(false);
+      if (!savedGemini) setShowSettings(true);
+      return;
+    }
 
-  const persistReports = (next) => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      if (data.session?.user) {
+        loadUserData(data.session.user);
+      }
+      setAuthChecking(false);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      if (nextSession?.user) {
+        loadUserData(nextSession.user);
+      }
+    });
+
+    return () => {
+      listener?.subscription?.unsubscribe();
+    };
+  }, [loadUserData]);
+
+  // 許可リスト確認 & ログイン / 新規登録
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+    if (!supabase) {
+      setAuthError('Supabase の環境変数が設定されていません。');
+      return;
+    }
+    const email = authEmail.trim().toLowerCase();
+    if (!email || !authPassword) {
+      setAuthError('メールアドレスとパスワードを入力してください。');
+      return;
+    }
+
+    setAuthLoading(true);
+    setAuthError('');
+    setAuthMessage('');
+
+    try {
+      // allowed_members に登録されているか事前確認（未認証で読めないRLSの場合はログイン後に再チェック）
+      if (authMode === 'signup') {
+        const { data, error } = await supabase.auth.signUp({ email, password: authPassword });
+        if (error) throw error;
+        if (data.user && !data.session) {
+          setAuthMessage('確認メールを送信しました。メール内のリンクをクリックしてからログインしてください。');
+        }
+      } else {
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password: authPassword });
+        if (error) throw error;
+
+        // 許可メンバーかチェック
+        if (data.user) {
+          const { data: allowed } = await supabase
+            .from('allowed_members')
+            .select('email')
+            .eq('email', email)
+            .maybeSingle();
+
+          if (!allowed) {
+            await supabase.auth.signOut();
+            throw new Error('このメールアドレスは利用許可リスト（allowed_members）に登録されていません。');
+          }
+        }
+      }
+    } catch (err) {
+      setAuthError(err.message || '認証に失敗しました。');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    if (supabase) await supabase.auth.signOut();
+    setSession(null);
+  };
+
+  const syncPreferencesToDb = async (overrides = {}) => {
+    if (!supabase || !session?.user) return;
+    await supabase.from('user_preferences').upsert(
+      {
+        user_id: session.user.id,
+        theme: overrides.theme ?? themeMode,
+        mode: overrides.mode ?? mode,
+        intervals_athlete_id: overrides.intervalsAthleteId ?? intervalsAthleteId.trim(),
+        gemini_key: overrides.geminiKey ?? apiKey.trim(),
+        intervals_api_key: overrides.intervalsApiKey ?? intervalsApiKey.trim(),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id' }
+    );
+  };
+
+  const persistReports = async (next, newlyCreated = null) => {
     const trimmed = next.slice(0, 30);
     setReports(trimmed);
     localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(trimmed));
+
+    if (newlyCreated && supabase && session?.user) {
+      await supabase.from('coach_reports').insert({
+        user_id: session.user.id,
+        tab: newlyCreated.tab,
+        title: newlyCreated.title,
+        meta: newlyCreated.meta,
+        query: newlyCreated.query,
+        text: newlyCreated.text,
+        is_error: Boolean(newlyCreated.isError),
+      });
+    }
   };
 
-  const t = THEMES[themeMode];
   const isIntervalsLinked = Boolean(intervalsAthleteId.trim() && intervalsApiKey.trim());
 
   const toggleTheme = () => {
     const next = themeMode === 'light' ? 'dark' : 'light';
     setThemeMode(next);
     localStorage.setItem(STORAGE_KEYS.theme, next);
+    syncPreferencesToDb({ theme: next });
   };
 
   const changeMode = (nextMode) => {
     setMode(nextMode);
     localStorage.setItem(STORAGE_KEYS.mode, nextMode);
+    syncPreferencesToDb({ mode: nextMode });
   };
 
-  const saveSettings = () => {
+  const saveSettings = async () => {
     localStorage.setItem(STORAGE_KEYS.geminiKey, apiKey.trim());
     localStorage.setItem(STORAGE_KEYS.intervalsAthleteId, intervalsAthleteId.trim());
     localStorage.setItem(STORAGE_KEYS.intervalsApiKey, intervalsApiKey.trim());
+    await syncPreferencesToDb({
+      geminiKey: apiKey.trim(),
+      intervalsAthleteId: intervalsAthleteId.trim(),
+      intervalsApiKey: intervalsApiKey.trim(),
+    });
     setShowSettings(false);
   };
 
-  const clearIntervalsSettings = () => {
+  const clearIntervalsSettings = async () => {
     setIntervalsAthleteId('');
     setIntervalsApiKey('');
     setLoadSeries([]);
     localStorage.removeItem(STORAGE_KEYS.intervalsAthleteId);
     localStorage.removeItem(STORAGE_KEYS.intervalsApiKey);
     localStorage.removeItem(STORAGE_KEYS.loadSeries);
+    await syncPreferencesToDb({ intervalsAthleteId: '', intervalsApiKey: '' });
   };
 
-  const clearHistory = () => {
-    persistReports([WELCOME_REPORT]);
+  const clearHistory = async () => {
+    setReports([WELCOME_REPORT]);
+    localStorage.setItem(STORAGE_KEYS.history, JSON.stringify([WELCOME_REPORT]));
+    if (supabase && session?.user) {
+      await supabase.from('coach_reports').delete().eq('user_id', session.user.id);
+    }
   };
 
   const handleCopy = async (id, text) => {
@@ -331,18 +523,16 @@ export default function Home() {
       return;
     }
     if (!GAS_URL) {
-      persistReports([
-        {
-          id: String(Date.now()),
-          tab: activeTab,
-          title: 'Config Error',
-          meta: 'ENV',
-          query: trimmed,
-          text: 'Vercelの環境変数 NEXT_PUBLIC_GAS_URL が未設定です。',
-          isError: true,
-        },
-        ...reports,
-      ]);
+      const errReport = {
+        id: String(Date.now()),
+        tab: activeTab,
+        title: 'Config Error',
+        meta: 'ENV',
+        query: trimmed,
+        text: 'Vercelの環境変数 NEXT_PUBLIC_GAS_URL が未設定です。',
+        isError: true,
+      };
+      persistReports([errReport, ...reports]);
       return;
     }
 
@@ -401,25 +591,100 @@ export default function Home() {
         text: replyText,
         isError,
       };
-      persistReports([newReport, ...reports]);
+      persistReports([newReport, ...reports], newReport);
       setInput('');
     } catch (err) {
-      persistReports([
-        {
-          id: String(Date.now()),
-          tab: activeTab,
-          title: 'Network Error',
-          meta: nowLabel,
-          query: trimmed,
-          text: `通信エラー: ${err.message}`,
-          isError: true,
-        },
-        ...reports,
-      ]);
+      const errReport = {
+        id: String(Date.now()),
+        tab: activeTab,
+        title: 'Network Error',
+        meta: nowLabel,
+        query: trimmed,
+        text: `通信エラー: ${err.message}`,
+        isError: true,
+      };
+      persistReports([errReport, ...reports]);
     } finally {
       setLoading(false);
     }
   };
+
+  // --- ログイン画面 ---
+  if (authChecking) {
+    return (
+      <div style={{ minHeight: '100vh', background: t.bg, color: t.muted, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui, sans-serif' }}>
+        読み込み中...
+      </div>
+    );
+  }
+
+  if (supabase && !session) {
+    return (
+      <div style={{ minHeight: '100vh', background: t.bg, color: t.text, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+        <div style={{ width: '100%', maxWidth: 400, padding: 24, borderRadius: 16, border: `1px solid ${t.border}`, background: t.card, boxShadow: t.shadow }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18 }}>
+            <div style={{ minWidth: 50, height: 36, padding: '0 10px', borderRadius: 10, background: 'linear-gradient(135deg, #0d9488, #06b6d4)', color: '#fff', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12 }}>
+              T100M
+            </div>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 16 }}>Team100mile</div>
+              <div style={{ fontSize: 11, color: t.muted }}>メンバー限定ログイン</div>
+            </div>
+          </div>
+
+          <form onSubmit={handleAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <input
+              type="email"
+              value={authEmail}
+              onChange={(e) => setAuthEmail(e.target.value)}
+              placeholder="メールアドレス"
+              required
+              style={{ padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 14 }}
+            />
+            <input
+              type="password"
+              value={authPassword}
+              onChange={(e) => setAuthPassword(e.target.value)}
+              placeholder="パスワード（6文字以上）"
+              required
+              style={{ padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 14 }}
+            />
+            {authError && (
+              <div style={{ fontSize: 12, color: t.errorText, background: t.errorBg, border: `1px solid ${t.errorBorder}`, padding: '8px 10px', borderRadius: 8 }}>
+                {authError}
+              </div>
+            )}
+            {authMessage && (
+              <div style={{ fontSize: 12, color: t.badgeOkText, background: t.badgeOkBg, border: `1px solid ${t.badgeOkBorder}`, padding: '8px 10px', borderRadius: 8 }}>
+                {authMessage}
+              </div>
+            )}
+            <button
+              type="submit"
+              disabled={authLoading}
+              style={{ padding: '12px', borderRadius: 10, border: 'none', background: t.accent, color: t.accentText, fontWeight: 700, fontSize: 14, cursor: 'pointer', opacity: authLoading ? 0.7 : 1 }}
+            >
+              {authLoading ? '処理中...' : authMode === 'login' ? 'ログイン' : '新規登録'}
+            </button>
+          </form>
+
+          <div style={{ marginTop: 14, textAlign: 'center', fontSize: 12 }}>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode((m) => (m === 'login' ? 'signup' : 'login'));
+                setAuthError('');
+                setAuthMessage('');
+              }}
+              style={{ background: 'none', border: 'none', color: t.accent, cursor: 'pointer', fontWeight: 600 }}
+            >
+              {authMode === 'login' ? '初回利用の方（新規登録）はこちら' : 'すでにアカウントをお持ちの方（ログイン）'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const renderQueryForm = (placeholder) => (
     <form
@@ -526,7 +791,9 @@ export default function Home() {
                   {isIntervalsLinked ? `Intervals: ${intervalsAthleteId.trim()}` : '未連携'}
                 </span>
               </div>
-              <div style={{ fontSize: 11, color: t.muted }}>Private AI Coach · Telemetry & Know-How</div>
+              <div style={{ fontSize: 11, color: t.muted }}>
+                {session?.user?.email ? `${session.user.email}` : 'Private AI Coach · Telemetry & Know-How'}
+              </div>
             </div>
           </div>
 
@@ -568,13 +835,22 @@ export default function Home() {
             >
               {showSettings ? '閉じる' : '設定'}
             </button>
+            {session && (
+              <button
+                type="button"
+                onClick={handleLogout}
+                style={{ padding: '7px 11px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.subBg, color: t.muted, fontSize: 12, cursor: 'pointer' }}
+              >
+                ログアウト
+              </button>
+            )}
           </div>
         </header>
 
         {showSettings && (
           <section style={{ marginTop: 12, padding: 16, borderRadius: 16, border: `1px solid ${t.border}`, background: t.card, boxShadow: t.shadow }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 12, color: t.muted }}>認証情報と会話履歴はこのブラウザの localStorage に保存されます。</span>
+              <span style={{ fontSize: 12, color: t.muted }}>設定と会話履歴はアカウントごとに Supabase とブラウザへ保存されます。</span>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button
                   type="button"
