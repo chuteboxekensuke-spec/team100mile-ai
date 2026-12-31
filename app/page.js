@@ -173,27 +173,123 @@ function LeafletRouteMap({ coords, theme }) {
   return coords?.length >= 2 ? <div ref={elRef} style={{ width: '100%', height: 260, borderRadius: 12, overflow: 'hidden', border: `1px solid ${theme.border}` }} /> : <div style={{ padding: 14, fontSize: 12, color: theme.muted }}>GPS座標なし</div>;
 }
 
-function ActivityMetricsChart({ logs, activeLogId, theme }) {
-  const [metric, setMetric] = useState('hr');
+function ActivityMetricsChart({ logs, activeLogId, onSelectLog, onRemoveLog, theme }) {
+  const [metric, setMetric] = useState('alt');
   const [overlayAll, setOverlayAll] = useState(true);
-  const target = overlayAll ? logs : logs.filter((l) => l.id === activeLogId);
-  const key = metric === 'hr' ? 'hr' : metric === 'pace' ? 'paceSecKm' : metric === 'power' ? 'watts' : 'alt';
-  const series = target.map((log, i) => ({ id: log.id, name: log.fileName, color: OVERLAY_COLORS[i % OVERLAY_COLORS.length], pts: (log.chartSeries || []).map((p, idx) => ({ x: idx, y: p[key] })).filter((d) => typeof d.y === 'number') })).filter((s) => s.pts.length >= 2);
-  if (!series.length) return null;
-  const ys = series.flatMap((s) => s.pts.map((d) => d.y)), minY = Math.min(...ys), spanY = Math.max(1, Math.max(...ys) - minY);
+  const [hoverIdx, setHoverIdx] = useState(null);
+
+  const meta = {
+    hr: { label: '心拍', unit: 'bpm', fmt: (v) => `${Math.round(v)}` },
+    pace: { label: 'ペース', unit: '/km', fmt: (v) => formatPaceSec(v).replace('/km', '') },
+    power: { label: 'パワー', unit: 'W', fmt: (v) => `${Math.round(v)}` },
+    alt: { label: '標高', unit: 'm', fmt: (v) => `${Math.round(v)}` },
+  }[metric];
+
+  const targetLogs = overlayAll ? logs : logs.filter((l) => l.id === activeLogId);
+  const series = targetLogs.map((log) => {
+    const colorIdx = logs.findIndex((x) => x.id === log.id);
+    const color = OVERLAY_COLORS[(colorIdx >= 0 ? colorIdx : 0) % OVERLAY_COLORS.length];
+    const pts = (log.chartSeries || [])
+      .map((p, idx) => ({
+        x: typeof p.distKm === 'number' && p.distKm > 0 ? p.distKm : idx,
+        distKm: typeof p.distKm === 'number' ? p.distKm : null,
+        y: p[metric === 'pace' ? 'paceSecKm' : metric === 'power' ? 'watts' : metric],
+      }))
+      .filter((d) => typeof d.y === 'number' && Number.isFinite(d.y));
+    return { id: log.id, name: log.fileName, color, pts };
+  }).filter((s) => s.pts.length >= 2);
+
+  const activeLog = logs.find((x) => x.id === activeLogId) || logs[0] || null;
+  const maxDist = Math.max(1, ...targetLogs.map((l) => Number(l.summary?.distKm) || 0));
+
   return (
-    <div style={{ padding: 12, borderRadius: 12, border: `1px solid ${theme.border}`, background: theme.subBg }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, gap: 6, flexWrap: 'wrap' }}>
-        <button type="button" onClick={() => setOverlayAll((v) => !v)} style={{ padding: '4px 10px', borderRadius: 8, border: `1px solid ${theme.border}`, background: theme.card, color: theme.text, fontSize: 11, cursor: 'pointer' }}>{overlayAll ? '重ね表示中' : '単体表示中'}</button>
+    <div style={{ padding: 12, borderRadius: 12, border: `1px solid ${theme.border}`, background: theme.subBg, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+        {logs.map((log, idx) => {
+          const isAct = log.id === activeLogId;
+          const color = OVERLAY_COLORS[idx % OVERLAY_COLORS.length];
+          return (
+            <div key={log.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 8px', borderRadius: 999, border: `1px solid ${isAct ? color : theme.border}`, background: isAct ? theme.card : 'transparent', fontSize: 11 }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: color }} />
+              <button type="button" onClick={() => onSelectLog?.(log.id)} style={{ border: 'none', background: 'none', color: theme.text, fontWeight: isAct ? 700 : 500, cursor: 'pointer', padding: 0, fontSize: 11 }}>
+                {log.fileName} ({log.summary?.distKm ?? '-'}km)
+              </button>
+              {onRemoveLog && (
+                <button type="button" onClick={() => onRemoveLog(log.id)} title="削除" style={{ border: 'none', background: 'none', color: theme.muted, cursor: 'pointer', padding: 0, fontSize: 11 }}>×</button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {activeLog?.summary && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontSize: 11, color: theme.muted }}>
+          <span>選択中: <strong style={{ color: theme.text }}>{activeLog.fileName}</strong></span>
+          <span>距離: <strong style={{ color: theme.text }}>{activeLog.summary.distKm ?? '-'} km</strong></span>
+          <span>時間: <strong style={{ color: theme.text }}>{activeLog.summary.durationLabel ?? '-'}</strong></span>
+          <span>獲得標高: <strong style={{ color: theme.text }}>D+{activeLog.summary.elevGainM ?? '-'} m</strong></span>
+          {activeLog.summary.avgHr && <span>平均HR: <strong style={{ color: theme.text }}>{activeLog.summary.avgHr} bpm</strong></span>}
+          {activeLog.summary.avgW && <span>平均W: <strong style={{ color: theme.text }}>{activeLog.summary.avgW} W</strong></span>}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <button type="button" onClick={() => setOverlayAll((v) => !v)} style={{ padding: '4px 10px', borderRadius: 8, border: `1px solid ${theme.border}`, background: theme.card, color: theme.text, fontSize: 11, cursor: 'pointer' }}>
+            {overlayAll ? '重ね表示中' : '単体表示中'}
+          </button>
+          <span style={{ fontSize: 11, color: theme.muted }}>縦軸: {meta.label} ({meta.unit})</span>
+        </div>
         <div style={{ display: 'flex', gap: 4 }}>
           {[['hr', '心拍'], ['pace', 'ペース'], ['power', 'パワー'], ['alt', '標高']].map(([k, l]) => (
             <button key={k} type="button" onClick={() => setMetric(k)} style={{ padding: '4px 9px', borderRadius: 8, border: `1px solid ${metric === k ? theme.accent : theme.border}`, background: metric === k ? theme.accent : theme.card, color: metric === k ? theme.accentText : theme.text, fontSize: 11, cursor: 'pointer' }}>{l}</button>
           ))}
         </div>
       </div>
-      <svg viewBox="0 0 640 160" style={{ width: '100%', height: 'auto' }}>
-        {series.map((s) => <polyline key={s.id} fill="none" stroke={s.color} strokeWidth="2.2" points={s.pts.map((d, i) => `${30 + (i / Math.max(1, s.pts.length - 1)) * 580},${140 - ((d.y - minY) / spanY) * 115}`).join(' ')} />)}
-      </svg>
+
+      {!series.length ? (
+        <div style={{ padding: 14, fontSize: 12, color: theme.muted }}>このログには「{meta.label}」データがありません。</div>
+      ) : (() => {
+        const ys = series.flatMap((s) => s.pts.map((d) => d.y));
+        const minY = Math.min(...ys), maxY = Math.max(...ys), spanY = Math.max(1, maxY - minY);
+        const midY = minY + spanY / 2;
+        const left = 56, right = 620, top = 16, bottom = 148, w = right - left, h = bottom - top;
+        const yTicks = [maxY, midY, minY];
+        const xTicks = [0, 0.25, 0.5, 0.75, 1].map((r) => ({ r, km: (maxDist * r).toFixed(1) }));
+        return (
+          <svg viewBox="0 0 640 182" style={{ width: '100%', height: 'auto', display: 'block' }} onMouseLeave={() => setHoverIdx(null)}>
+            {yTicks.map((yv, i) => {
+              const py = top + (i / 2) * h;
+              return (
+                <g key={i}>
+                  <line x1={left} y1={py} x2={right} y2={py} stroke={theme.border} strokeDasharray="3 3" />
+                  <text x={left - 6} y={py + 3} textAnchor="end" fontSize="10" fill={theme.muted}>{meta.fmt(yv)}</text>
+                </g>
+              );
+            })}
+            <line x1={left} y1={top} x2={left} y2={bottom} stroke={theme.border} />
+            <line x1={left} y1={bottom} x2={right} y2={bottom} stroke={theme.border} />
+            {xTicks.map((xt, i) => {
+              const px = left + xt.r * w;
+              return (
+                <g key={i}>
+                  <line x1={px} y1={bottom} x2={px} y2={bottom + 4} stroke={theme.border} />
+                  <text x={px} y={bottom + 16} textAnchor="middle" fontSize="10" fill={theme.muted}>{xt.km}km</text>
+                </g>
+              );
+            })}
+            <text x={left + w / 2} y={179} textAnchor="middle" fontSize="10" fill={theme.muted}>横軸: 距離 (km)</text>
+            {series.map((s) => {
+              const ptsStr = s.pts.map((d, i) => {
+                const xRatio = d.distKm != null && maxDist > 0 ? Math.min(1, d.distKm / maxDist) : i / Math.max(1, s.pts.length - 1);
+                const yRatio = (d.y - minY) / spanY;
+                return `${left + xRatio * w},${bottom - yRatio * h}`;
+              }).join(' ');
+              return <polyline key={s.id} fill="none" stroke={s.color} strokeWidth="2.2" points={ptsStr} />;
+            })}
+          </svg>
+        );
+      })()}
     </div>
   );
 }
@@ -222,9 +318,22 @@ function renderFormattedText(text, theme) {
 function PeriodStatsPanel({ stats, theme }) {
   const [granularity, setGranularity] = useState('weekly');
   const [barKey, setBarKey] = useState('distKm');
-  if (!stats) return <div style={{ fontSize: 12, color: theme.muted, marginTop: 14, paddingTop: 14, borderTop: `1px solid ${theme.border}` }}>※「相談する」実行で週別・月別データを取得します。</div>;
+  const [hoveredKey, setHoveredKey] = useState('');
+
+  if (!stats) {
+    return (
+      <div style={{ fontSize: 12, color: theme.muted, marginTop: 14, paddingTop: 14, borderTop: `1px solid ${theme.border}` }}>
+        ※「相談する」実行で週別・月別データを取得します。
+      </div>
+    );
+  }
+
   const series = granularity === 'monthly' ? (stats.monthlySeries || []) : (stats.weeklySeries || []);
   const maxVal = Math.max(1, ...series.map((w) => Number(w[barKey]) || 0));
+  const unitLabel = barKey === 'distKm' ? 'km' : barKey === 'elevM' ? 'm' : '';
+  const formatBarValue = (v) => (barKey === 'distKm' ? Number(v).toFixed(1) : String(Math.round(v)));
+  const activeItem = series.find((w) => (w.month || w.week) === hoveredKey) || series[series.length - 1] || null;
+
   return (
     <div style={{ marginTop: 14, paddingTop: 14, borderTop: `1px solid ${theme.border}` }}>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 10 }}>
@@ -236,25 +345,49 @@ function PeriodStatsPanel({ stats, theme }) {
           </div>
         ))}
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, gap: 6, flexWrap: 'wrap' }}>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 6, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: 4 }}>
-          {[['weekly', '週別'], ['monthly', '月別']].map(([id, l]) => <button key={id} type="button" onClick={() => setGranularity(id)} style={{ padding: '3px 8px', borderRadius: 6, border: `1px solid ${granularity === id ? theme.accent : theme.border}`, background: granularity === id ? theme.accent : theme.subBg, color: granularity === id ? theme.accentText : theme.text, fontSize: 11, cursor: 'pointer' }}>{l}</button>)}
+          {[['weekly', '週別'], ['monthly', '月別']].map(([id, l]) => (
+            <button key={id} type="button" onClick={() => { setGranularity(id); setHoveredKey(''); }} style={{ padding: '3px 8px', borderRadius: 6, border: `1px solid ${granularity === id ? theme.accent : theme.border}`, background: granularity === id ? theme.accent : theme.subBg, color: granularity === id ? theme.accentText : theme.text, fontSize: 11, cursor: 'pointer' }}>{l}</button>
+          ))}
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
-          {[['distKm', '距離'], ['elevM', '標高'], ['load', 'Load']].map(([k, l]) => <button key={k} type="button" onClick={() => setBarKey(k)} style={{ padding: '2px 7px', borderRadius: 6, border: `1px solid ${barKey === k ? theme.accent : theme.border}`, background: barKey === k ? theme.accent : theme.subBg, color: barKey === k ? theme.accentText : theme.muted, fontSize: 10, cursor: 'pointer' }}>{l}</button>)}
+          {[['distKm', '距離'], ['elevM', '標高'], ['load', 'Load']].map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setBarKey(k)} style={{ padding: '2px 7px', borderRadius: 6, border: `1px solid ${barKey === k ? theme.accent : theme.border}`, background: barKey === k ? theme.accent : theme.subBg, color: barKey === k ? theme.accentText : theme.muted, fontSize: 10, cursor: 'pointer' }}>{l}</button>
+          ))}
         </div>
       </div>
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 5, height: 84, paddingTop: 8 }}>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: theme.muted, marginBottom: 4 }}>
+        <span>縦軸: {barKey === 'distKm' ? '距離(km)' : barKey === 'elevM' ? '標高(m)' : 'Load'}</span>
+        <span>Max: {formatBarValue(maxVal)}{unitLabel}</span>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 5, height: 108, paddingTop: 14 }}>
         {series.map((w) => {
+          const key = w.month || w.week;
           const v = Number(w[barKey]) || 0;
+          const pct = Math.max(6, Math.round((v / maxVal) * 100));
+          const isSelected = activeItem && (activeItem.month || activeItem.week) === key;
           return (
-            <div key={w.month || w.week} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-              <div style={{ width: '100%', height: 54, display: 'flex', alignItems: 'flex-end' }}><div style={{ width: '100%', height: `${Math.max(4, Math.round((v / maxVal) * 100))}%`, background: theme.accent, borderRadius: '4px 4px 0 0' }} /></div>
-              <div style={{ fontSize: 9, color: theme.muted }}>{w.month || w.week}</div>
+            <div key={key} onMouseEnter={() => setHoveredKey(key)} onClick={() => setHoveredKey(key)} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, cursor: 'pointer' }}>
+              <div style={{ fontSize: 9, fontWeight: 700, color: isSelected ? theme.accent : theme.text, whiteSpace: 'nowrap' }}>{formatBarValue(v)}{unitLabel}</div>
+              <div style={{ width: '100%', height: 64, display: 'flex', alignItems: 'flex-end' }}>
+                <div style={{ width: '100%', height: `${pct}%`, background: isSelected ? theme.accent : theme.ctl, opacity: isSelected ? 1 : 0.82, borderRadius: '4px 4px 0 0' }} />
+              </div>
+              <div style={{ fontSize: 9, color: isSelected ? theme.text : theme.muted, whiteSpace: 'nowrap' }}>{key}</div>
             </div>
           );
         })}
       </div>
+
+      {activeItem && (
+        <div style={{ marginTop: 8, padding: '7px 10px', borderRadius: 10, border: `1px solid ${theme.border}`, background: theme.subBg, fontSize: 11, color: theme.text, display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+          <strong>{activeItem.month || activeItem.week}</strong>
+          <span>{activeItem.distKm} km / D+{activeItem.elevM}m / Load {activeItem.load}{typeof activeItem.count === 'number' ? ` (${activeItem.count}本)` : ''}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -262,9 +395,11 @@ function PeriodStatsPanel({ stats, theme }) {
 function LoadChart({ series, theme, isSample }) {
   const safe = Array.isArray(series) && series.length > 0 ? series : SAMPLE_LOAD_SERIES;
   const vals = safe.flatMap((d) => [d.ctl, d.atl, d.tsb].filter((v) => typeof v === 'number'));
-  const minV = Math.min(-20, ...vals), span = Math.max(1, Math.max(90, ...vals) - minV);
-  const pts = (k) => safe.map((d, i) => `${24 + (i / Math.max(1, safe.length - 1)) * 312},${18 + (1 - (d[k] - minV) / span) * 112}`).join(' ');
+  const minV = Math.min(-20, ...vals), maxV = Math.max(90, ...vals), span = Math.max(1, maxV - minV);
+  const left = 36, right = 348, top = 16, bottom = 126, w = right - left, h = bottom - top;
+  const pts = (k) => safe.map((d, i) => `${left + (i / Math.max(1, safe.length - 1)) * w},${top + (1 - (d[k] - minV) / span) * h}`).join(' ');
   const latest = safe[safe.length - 1];
+  const ticks = [maxV, Math.round((maxV + minV) / 2), minV];
   return (
     <div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8, marginBottom: 10 }}>
@@ -275,12 +410,31 @@ function LoadChart({ series, theme, isSample }) {
           </div>
         ))}
       </div>
-      <svg viewBox="0 0 360 148" style={{ width: '100%', height: 'auto', display: 'block' }}>
+      <div style={{ display: 'flex', gap: 12, fontSize: 10, color: theme.muted, marginBottom: 4 }}>
+        <span style={{ color: theme.ctl }}>● CTL(フィットネス)</span>
+        <span style={{ color: theme.atl }}>● ATL(疲労)</span>
+        <span style={{ color: theme.tsb }}>● TSB(フォーム)</span>
+      </div>
+      <svg viewBox="0 0 360 152" style={{ width: '100%', height: 'auto', display: 'block' }}>
+        {ticks.map((tv, i) => {
+          const py = top + (i / 2) * h;
+          return (
+            <g key={i}>
+              <line x1={left} y1={py} x2={right} y2={py} stroke={theme.border} strokeDasharray="3 3" />
+              <text x={left - 5} y={py + 3} textAnchor="end" fontSize="9" fill={theme.muted}>{tv}</text>
+            </g>
+          );
+        })}
         <polyline fill="none" stroke={theme.ctl} strokeWidth="2.4" points={pts('ctl')} />
         <polyline fill="none" stroke={theme.atl} strokeWidth="2.2" points={pts('atl')} />
         <polyline fill="none" stroke={theme.tsb} strokeWidth="2" points={pts('tsb')} />
+        {safe.map((d, i) => {
+          if (i !== 0 && i !== Math.floor(safe.length / 2) && i !== safe.length - 1) return null;
+          const px = left + (i / Math.max(1, safe.length - 1)) * w;
+          return <text key={d.day || i} x={px} y={bottom + 15} textAnchor="middle" fontSize="9" fill={theme.muted}>{d.day}</text>;
+        })}
       </svg>
-      <div style={{ marginTop: 8, fontSize: 11, color: theme.muted, textAlign: 'right' }}>{isSample ? '※サンプル表示' : '※Intervals.icu 連携中'}</div>
+      <div style={{ marginTop: 6, fontSize: 11, color: theme.muted, textAlign: 'right' }}>{isSample ? '※サンプル表示' : '※Intervals.icu 連携中'}</div>
     </div>
   );
 }
@@ -416,6 +570,14 @@ export default function Home() {
     e.target.value = '';
   };
 
+  const handleRemoveLog = (id) => {
+    setAttachedLogs((prev) => {
+      const next = prev.filter((x) => x.id !== id);
+      if (selectedLogId === id) setSelectedLogId(next[0]?.id || '');
+      return next;
+    });
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     const trimmed = input.trim();
@@ -494,7 +656,7 @@ export default function Home() {
         {showSettings && (
           <section style={{ padding: 16, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 12, color: t.muted }}>APIキー・連携設定（ブラウザ自動補完を抑制しています）</span>
+              <span style={{ fontSize: 12, color: t.muted }}>APIキー・連携設定</span>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button type="button" onClick={clearHistory} style={{ padding: '5px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg, color: t.muted, fontSize: 12, cursor: 'pointer' }}>履歴クリア</button>
                 <button type="button" onClick={clearIntervals} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid rgba(244,63,94,0.35)', background: 'rgba(244,63,94,0.08)', color: '#e11d48', fontSize: 12, cursor: 'pointer' }}>Intervalsクリア</button>
@@ -537,7 +699,12 @@ export default function Home() {
             {activeTab === 'log' && (
               <div style={{ padding: 14, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <input type="file" accept=".tcx,.gpx,.csv,.txt" multiple onChange={handleFileAttach} />
-                {activeLog && <><LeafletRouteMap coords={activeLog.coords} theme={t} /><ActivityMetricsChart logs={attachedLogs} activeLogId={activeLog.id} theme={t} /></>}
+                {activeLog && (
+                  <>
+                    <LeafletRouteMap coords={activeLog.coords} theme={t} />
+                    <ActivityMetricsChart logs={attachedLogs} activeLogId={activeLog.id} onSelectLog={setSelectedLogId} onRemoveLog={handleRemoveLog} theme={t} />
+                  </>
+                )}
                 <textarea value={noteContext} onChange={(e) => setNoteContext(e.target.value)} placeholder="ログメモ" rows={2} style={{ padding: 10, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
               </div>
             )}
