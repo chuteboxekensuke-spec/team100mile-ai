@@ -150,29 +150,125 @@ function parseCsvFull(rawText, fileName) {
   return { summary: { fileName, sport: 'CSV', distKm }, compactText: `[CSV:${fileName}] ${distKm}km`, coords: downsample(points.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon)).map((p) => [p.lat, p.lon]), 350), chartSeries: downsample(points, 220) };
 }
 
-function LeafletRouteMap({ coords, theme }) {
-  const elRef = useRef(null), mapRef = useRef(null);
-  useEffect(() => {
-    if (!elRef.current || !Array.isArray(coords) || coords.length < 2) return;
-    if (!document.getElementById('leaflet-css-cdn')) {
-      const link = document.createElement('link'); link.id = 'leaflet-css-cdn'; link.rel = 'stylesheet'; link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'; document.head.appendChild(link);
+class MapErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, message: error?.message || '地図の描画に失敗しました。' };
+  }
+  componentDidCatch() {}
+  componentDidUpdate(prevProps) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' });
     }
-    let cancel = false;
-    import('leaflet').then((mod) => {
-      if (cancel || !elRef.current) return;
-      const L = mod.default || mod;
-      mapRef.current?.remove();
-      const map = L.map(elRef.current, { scrollWheelZoom: false });
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap', maxZoom: 18 }).addTo(map);
-      const poly = L.polyline(coords, { color: theme.accent, weight: 4 }).addTo(map);
-      map.fitBounds(poly.getBounds(), { padding: [18, 18] });
-      mapRef.current = map;
-    });
-    return () => { cancel = true; mapRef.current?.remove(); };
-  }, [coords, theme.accent]);
-  return coords?.length >= 2 ? <div ref={elRef} style={{ width: '100%', height: 260, borderRadius: 12, overflow: 'hidden', border: `1px solid ${theme.border}` }} /> : <div style={{ padding: 14, fontSize: 12, color: theme.muted }}>GPS座標なし</div>;
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{ padding: 14, borderRadius: 12, border: `1px solid ${this.props.theme.errorBorder}`, background: this.props.theme.errorBg, color: this.props.theme.errorText, fontSize: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <span>地図の読み込みエラー: {this.state.message}</span>
+          <button type="button" onClick={() => this.setState({ hasError: false, message: '' })} style={{ padding: '4px 10px', borderRadius: 8, border: `1px solid ${this.props.theme.border}`, background: this.props.theme.card, color: this.props.theme.text, cursor: 'pointer', fontSize: 11 }}>再試行</button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
+function LeafletRouteMap({ coords, theme }) {
+  const elRef = useRef(null);
+  const mapRef = useRef(null);
+
+  const safeCoords = Array.isArray(coords)
+    ? coords.filter(
+        (pt) =>
+          Array.isArray(pt) &&
+          pt.length >= 2 &&
+          Number.isFinite(pt[0]) &&
+          Number.isFinite(pt[1]) &&
+          Math.abs(pt[0]) <= 90 &&
+          Math.abs(pt[1]) <= 180
+      )
+    : [];
+
+  useEffect(() => {
+    const container = elRef.current;
+    if (!container || safeCoords.length < 2) return;
+
+    if (!document.getElementById('leaflet-css-cdn')) {
+      const link = document.createElement('link');
+      link.id = 'leaflet-css-cdn';
+      link.rel = 'stylesheet';
+      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      document.head.appendChild(link);
+    }
+
+    let cancelled = false;
+    import('leaflet')
+      .then((mod) => {
+        if (cancelled || !elRef.current) return;
+        const L = mod.default || mod;
+
+        if (mapRef.current) {
+          try {
+            mapRef.current.off();
+            mapRef.current.remove();
+          } catch {}
+          mapRef.current = null;
+        }
+
+        const map = L.map(elRef.current, { scrollWheelZoom: false });
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; OpenStreetMap',
+          maxZoom: 18,
+        }).addTo(map);
+
+        const poly = L.polyline(safeCoords, { color: theme.accent, weight: 4 }).addTo(map);
+        try {
+          const bounds = poly.getBounds();
+          if (bounds && bounds.isValid()) {
+            map.fitBounds(bounds, { padding: [18, 18] });
+          } else {
+            map.setView(safeCoords[0], 12);
+          }
+        } catch {
+          map.setView(safeCoords[0], 12);
+        }
+        mapRef.current = map;
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      if (mapRef.current) {
+        try {
+          mapRef.current.off();
+          mapRef.current.remove();
+        } catch {}
+        mapRef.current = null;
+      }
+    };
+  }, [safeCoords, theme.accent]);
+
+  if (safeCoords.length < 2) {
+    return <div style={{ padding: 14, fontSize: 12, color: theme.muted }}>GPS座標なし</div>;
+  }
+
+  return (
+    <div
+      ref={elRef}
+      style={{
+        width: '100%',
+        height: 260,
+        borderRadius: 12,
+        overflow: 'hidden',
+        border: `1px solid ${theme.border}`,
+      }}
+    />
+  );
+}
 function ActivityMetricsChart({ logs, activeLogId, onSelectLog, onRemoveLog, theme }) {
   const [metric, setMetric] = useState('alt');
   const [overlayAll, setOverlayAll] = useState(true);
