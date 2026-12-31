@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { createClient } from '@supabase/supabase-js';
 
 const GAS_URL = process.env.NEXT_PUBLIC_GAS_URL || '';
@@ -795,16 +795,20 @@ export default function Home() {
             {activeTab === 'log' && (
               <div style={{ padding: 14, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <input type="file" accept=".tcx,.gpx,.csv,.txt" multiple onChange={handleFileAttach} />
-                {activeLog && (
+{activeLog && (
                   <>
-<MapErrorBoundary resetKey={activeLog.id} theme={t}>
-  <LeafletRouteMap coords={activeLog.coords} theme={t} />
-</MapErrorBoundary>
+                    <MapErrorBoundary resetKey={activeLog.id} theme={t}>
+                      <LeafletRouteMap coords={activeLog.coords} theme={t} />
+                    </MapErrorBoundary>
+                    <ActivityMetricsChart
+                      logs={attachedLogs}
+                      activeLogId={activeLog.id}
+                      onSelectLog={setSelectedLogId}
+                      onRemoveLog={handleRemoveLog}
+                      theme={t}
+                    />
                   </>
                 )}
-                <textarea value={noteContext} onChange={(e) => setNoteContext(e.target.value)} placeholder="ログメモ" rows={2} style={{ padding: 10, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
-              </div>
-            )}
             {activeTab === 'race' && <textarea value={raceContext} onChange={(e) => setRaceContext(e.target.value)} placeholder="レース計画メモ" rows={3} style={{ padding: 12, borderRadius: 12, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />}
             <form onSubmit={handleSubmit} style={{ display: 'flex', gap: 8, padding: 12, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow }}>
               <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="相談を入力..." style={{ flex: 1, padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
