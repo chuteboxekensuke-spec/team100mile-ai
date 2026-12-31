@@ -637,3 +637,7 @@ export default function Home() {
     </div>
   );
 }
+if (Array.isArray(data.loadSeries) && data.loadSeries.length > 0) {
+  setLoadSeries(data.loadSeries);
+  localStorage.setItem(STORAGE_KEYS.loadSeries, JSON.stringify(data.loadSeries));
+}
