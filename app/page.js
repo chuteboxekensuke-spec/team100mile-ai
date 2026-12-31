@@ -24,7 +24,7 @@ const STORAGE_KEYS = {
 
 const TABS = [
   { id: 'coach', label: 'コーチ', desc: '相談・ブリーフィング' },
-  { id: 'log', label: 'ログ解析', desc: 'GPX/TCX/CSV・振り返り' },
+  { id: 'log', label: 'ログ解析', desc: 'GPX/TCX/CSV・比較' },
   { id: 'condition', label: 'コンディション', desc: 'CTL/ATL/TSB・体調' },
   { id: 'race', label: 'レース戦略', desc: '逆算・通過計画・補給' },
 ];
@@ -99,6 +99,177 @@ const THEMES = {
     tsb: '#60a5fa',
   },
 };
+
+function formatDuration(sec) {
+  if (!sec || sec <= 0) return '-';
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = Math.round(sec % 60);
+  return h > 0 ? `${h}h${String(m).padStart(2, '0')}m` : `${m}m${String(s).padStart(2, '0')}s`;
+}
+
+function formatPaceSec(secPerKm) {
+  if (!secPerKm || !Number.isFinite(secPerKm) || secPerKm <= 0) return '-';
+  const m = Math.floor(secPerKm / 60);
+  const s = Math.round(secPerKm % 60);
+  return `${m}:${String(s).padStart(2, '0')}/km`;
+}
+
+function getTagText(parent, localName) {
+  if (!parent) return '';
+  const direct = parent.getElementsByTagName(localName);
+  if (direct && direct.length > 0) return direct[0].textContent || '';
+  const all = parent.getElementsByTagName('*');
+  for (let i = 0; i < all.length; i++) {
+    if (all[i].localName === localName) return all[i].textContent || '';
+  }
+  return '';
+}
+
+function parseTcxFull(rawText, fileName) {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(rawText, 'application/xml');
+  const hasParserError = doc.getElementsByTagName('parsererror').length > 0;
+
+  const activityEls = doc.getElementsByTagName('Activity');
+  const activityEl = activityEls[0] || null;
+  const sport = activityEl ? activityEl.getAttribute('Sport') || 'Activity' : 'Activity';
+  const activityId = activityEl ? getTagText(activityEl, 'Id') : '';
+
+  const lapEls = Array.from(doc.getElementsByTagName('Lap'));
+  const laps = [];
+  const points = [];
+
+  let totalTimeSec = 0;
+  let totalDistM = 0;
+  let totalElevGainM = 0;
+  let prevAlt = null;
+
+  lapEls.forEach((lapEl, idx) => {
+    const lapTime = Number(getTagText(lapEl, 'TotalTimeSeconds')) || 0;
+    const lapDist = Number(getTagText(lapEl, 'DistanceMeters')) || 0;
+    const lapAvgHr = Number(getTagText(lapEl, 'AverageHeartRateBpm')) || null;
+    const lapMaxHr = Number(getTagText(lapEl, 'MaximumHeartRateBpm')) || null;
+    const lapStart = lapEl.getAttribute('StartTime') || '';
+
+    const tpEls = Array.from(lapEl.getElementsByTagName('Trackpoint'));
+    const lapWatts = [];
+    const lapHrs = [];
+    const lapCad = [];
+
+    tpEls.forEach((tp) => {
+      const time = getTagText(tp, 'Time');
+      const hr = Number(getTagText(tp, 'HeartRateBpm')) || null;
+      const watts = Number(getTagText(tp, 'Watts')) || null;
+      const cad = Number(getTagText(tp, 'RunCadence')) || Number(getTagText(tp, 'Cadence')) || null;
+      const altRaw = getTagText(tp, 'AltitudeMeters');
+      const alt = altRaw !== '' ? Number(altRaw) : null;
+      const distRaw = getTagText(tp, 'DistanceMeters');
+      const dist = distRaw !== '' ? Number(distRaw) : null;
+
+      if (alt != null && Number.isFinite(alt)) {
+        if (prevAlt != null && alt - prevAlt > 0.5) {
+          totalElevGainM += alt - prevAlt;
+        }
+        prevAlt = alt;
+      }
+
+      if (hr && hr > 30) lapHrs.push(hr);
+      if (watts != null && watts > 0) lapWatts.push(watts);
+      if (cad && cad > 0) lapCad.push(cad);
+
+      points.push({ time, hr, watts, cad, alt, dist });
+    });
+
+    totalTimeSec += lapTime;
+    totalDistM += lapDist;
+
+    const avgW = lapWatts.length ? lapWatts.reduce((a, b) => a + b, 0) / lapWatts.length : null;
+    const avgHr = lapAvgHr || (lapHrs.length ? lapHrs.reduce((a, b) => a + b, 0) / lapHrs.length : null);
+    const avgCad = lapCad.length ? lapCad.reduce((a, b) => a + b, 0) / lapCad.length : null;
+    const paceSecKm = lapDist > 0 && lapTime > 0 ? lapTime / (lapDist / 1000) : null;
+
+    laps.push({
+      lap: idx + 1,
+      start: lapStart.slice(11, 19),
+      distKm: Number((lapDist / 1000).toFixed(2)),
+      timeSec: Math.round(lapTime),
+      pace: formatPaceSec(paceSecKm),
+      avgHr: avgHr ? Math.round(avgHr) : null,
+      maxHr: lapMaxHr ? Math.round(lapMaxHr) : null,
+      avgW: avgW ? Math.round(avgW) : null,
+      avgCad: avgCad ? Math.round(avgCad) : null,
+      ef: avgW && avgHr ? Number((avgW / avgHr).toFixed(2)) : null,
+    });
+  });
+
+  const allHrs = points.map((p) => p.hr).filter((v) => typeof v === 'number' && v > 30);
+  const allWatts = points.map((p) => p.watts).filter((v) => typeof v === 'number' && v > 0);
+  const allCad = points.map((p) => p.cad).filter((v) => typeof v === 'number' && v > 0);
+
+  const avgHr = allHrs.length ? allHrs.reduce((a, b) => a + b, 0) / allHrs.length : null;
+  const maxHr = allHrs.length ? Math.max(...allHrs) : null;
+  const avgW = allWatts.length ? allWatts.reduce((a, b) => a + b, 0) / allWatts.length : null;
+  const maxW = allWatts.length ? Math.max(...allWatts) : null;
+  const avgCad = allCad.length ? allCad.reduce((a, b) => a + b, 0) / allCad.length : null;
+
+  // 前半・後半の EF 比較（心拍ドリフト/デカップリング推定）
+  const mid = Math.floor(points.length / 2);
+  const calcEf = (arr) => {
+    const pairs = arr.filter((p) => p.watts > 0 && p.hr > 30);
+    if (pairs.length < 10) return null;
+    const w = pairs.reduce((s, p) => s + p.watts, 0) / pairs.length;
+    const h = pairs.reduce((s, p) => s + p.hr, 0) / pairs.length;
+    return w / h;
+  };
+  const efFirst = calcEf(points.slice(0, mid));
+  const efSecond = calcEf(points.slice(mid));
+  const decouplingPct =
+    efFirst && efSecond ? Number((((efSecond - efFirst) / efFirst) * 100).toFixed(1)) : null;
+
+  const distKm = Number((totalDistM / 1000).toFixed(2));
+  const avgPaceSecKm = totalDistM > 0 && totalTimeSec > 0 ? totalTimeSec / (totalDistM / 1000) : null;
+
+  const summary = {
+    fileName,
+    sport,
+    activityId,
+    parseError: hasParserError,
+    lapCount: laps.length,
+    pointCount: points.length,
+    distKm,
+    durationSec: Math.round(totalTimeSec),
+    durationLabel: formatDuration(totalTimeSec),
+    elevGainM: Math.round(totalElevGainM),
+    avgPace: formatPaceSec(avgPaceSecKm),
+    avgHr: avgHr ? Math.round(avgHr) : null,
+    maxHr: maxHr ? Math.round(maxHr) : null,
+    avgW: avgW ? Math.round(avgW) : null,
+    maxW: maxW ? Math.round(maxW) : null,
+    avgCad: avgCad ? Math.round(avgCad) : null,
+    ef: avgW && avgHr ? Number((avgW / avgHr).toFixed(2)) : null,
+    decouplingPct,
+    lapsSample: laps.slice(0, 30),
+  };
+
+  const compactText = [
+    `[TCX集計: ${fileName} | ${sport} | ID:${activityId || '-'}]`,
+    `距離:${distKm}km / 時間:${summary.durationLabel} / 獲得標高:${summary.elevGainM}m / 平均ペース:${summary.avgPace}`,
+    `HR:${summary.avgHr || '-'}avg / ${summary.maxHr || '-'}max | W:${summary.avgW || '-'}avg / ${summary.maxW || '-'}max | Cad:${summary.avgCad || '-'}`,
+    `EF(W/HR):${summary.ef || '-'} | 前半→後半EF変化:${decouplingPct != null ? decouplingPct + '%' : '-'} | Lap数:${laps.length} / Trackpoint:${points.length}`,
+    laps.length > 0
+      ? 'ラップ抜粋: ' +
+        laps
+          .slice(0, 15)
+          .map((l) => `L${l.lap}(${l.distKm}km,${l.pace},HR${l.avgHr || '-'},W${l.avgW || '-'},EF${l.ef || '-'})`)
+          .join(' / ')
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return { summary, compactText };
+}
 
 function renderFormattedText(text, theme) {
   const lines = String(text || '').split('\n');
@@ -216,7 +387,7 @@ export default function Home() {
   // Auth state
   const [authChecking, setAuthChecking] = useState(true);
   const [session, setSession] = useState(null);
-  const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
+  const [authMode, setAuthMode] = useState('login');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authError, setAuthError] = useState('');
@@ -236,17 +407,16 @@ export default function Home() {
   const [input, setInput] = useState('');
   const [noteContext, setNoteContext] = useState('');
   const [raceContext, setRaceContext] = useState('');
+  const [attachedLogs, setAttachedLogs] = useState([]);
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState('');
   const [reports, setReports] = useState([WELCOME_REPORT]);
 
   const t = THEMES[themeMode];
 
-  // Supabase から設定・履歴を読み込む
   const loadUserData = useCallback(async (user) => {
     if (!supabase || !user) return;
 
-    // 1. user_preferences
     const { data: pref } = await supabase
       .from('user_preferences')
       .select('*')
@@ -276,7 +446,6 @@ export default function Home() {
       }
     }
 
-    // 2. coach_reports
     const { data: rows } = await supabase
       .from('coach_reports')
       .select('*')
@@ -299,7 +468,6 @@ export default function Home() {
     }
   }, []);
 
-  // 初期認証・ローカルフォールバック読み込み
   useEffect(() => {
     const savedTheme = localStorage.getItem(STORAGE_KEYS.theme);
     if (savedTheme === 'light' || savedTheme === 'dark') setThemeMode(savedTheme);
@@ -355,7 +523,6 @@ export default function Home() {
     };
   }, [loadUserData]);
 
-  // 許可リスト確認 & ログイン / 新規登録
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
     if (!supabase) {
@@ -373,7 +540,6 @@ export default function Home() {
     setAuthMessage('');
 
     try {
-      // allowed_members に登録されているか事前確認（未認証で読めないRLSの場合はログイン後に再チェック）
       if (authMode === 'signup') {
         const { data, error } = await supabase.auth.signUp({ email, password: authPassword });
         if (error) throw error;
@@ -384,7 +550,6 @@ export default function Home() {
         const { data, error } = await supabase.auth.signInWithPassword({ email, password: authPassword });
         if (error) throw error;
 
-        // 許可メンバーかチェック
         if (data.user) {
           const { data: allowed } = await supabase
             .from('allowed_members')
@@ -500,17 +665,41 @@ export default function Home() {
   };
 
   const handleFileAttach = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const lower = file.name.toLowerCase();
-    if (lower.endsWith('.gpx') || lower.endsWith('.tcx') || lower.endsWith('.csv') || lower.endsWith('.txt')) {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    const parsedItems = [];
+    for (const file of files) {
+      const lower = file.name.toLowerCase();
       const raw = await file.text();
-      const snippet = raw.slice(0, 2500);
-      setNoteContext((prev) => [prev.trim(), `[${file.name}]\n${snippet}`].filter(Boolean).join('\n\n'));
-    } else {
-      setNoteContext((prev) => [prev.trim(), `[ファイル: ${file.name}]`].filter(Boolean).join('\n\n'));
+
+      if (lower.endsWith('.tcx')) {
+        const { summary, compactText } = parseTcxFull(raw, file.name);
+        parsedItems.push({
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          fileName: file.name,
+          kind: 'tcx',
+          summary,
+          compactText,
+        });
+      } else {
+        const compactText = `[${file.name} | ${raw.length}文字]\n` + raw.slice(0, 6000);
+        parsedItems.push({
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          fileName: file.name,
+          kind: 'other',
+          summary: { fileName: file.name, chars: raw.length },
+          compactText,
+        });
+      }
     }
+
+    setAttachedLogs((prev) => [...prev, ...parsedItems].slice(0, 6));
     e.target.value = '';
+  };
+
+  const removeAttachedLog = (id) => {
+    setAttachedLogs((prev) => prev.filter((item) => item.id !== id));
   };
 
   const handleSubmit = async (e) => {
@@ -543,7 +732,14 @@ export default function Home() {
       .map((r) => `過去の質問: ${r.query}\n過去の回答要点: ${String(r.text).slice(0, 220)}`)
       .join('\n\n');
 
+    const logBlock =
+      attachedLogs.length > 0
+        ? `【添付ログ集計（${attachedLogs.length}本・比較対象）】\n` +
+          attachedLogs.map((item, idx) => `--- ログ${idx + 1} ---\n${item.compactText}`).join('\n\n')
+        : '';
+
     const extraParts = [];
+    if (logBlock) extraParts.push(logBlock);
     if (activeTab === 'log' && noteContext.trim()) extraParts.push(`【添付ログ・メモ】\n${noteContext.trim()}`);
     if (activeTab === 'race' && raceContext.trim()) extraParts.push(`【レース・通過計画メモ】\n${raceContext.trim()}`);
     if (activeTab === 'coach' && noteContext.trim()) extraParts.push(`【補足メモ】\n${noteContext.trim()}`);
@@ -564,6 +760,7 @@ export default function Home() {
           mode,
           intervalsAthleteId: intervalsAthleteId.trim(),
           intervalsApiKey: intervalsApiKey.trim(),
+          tcxSummaries: attachedLogs.map((item) => item.summary),
         }),
       });
       const data = await res.json();
@@ -580,7 +777,9 @@ export default function Home() {
         tab: activeTab,
         title:
           activeTab === 'log'
-            ? 'Log Analysis'
+            ? attachedLogs.length >= 2
+              ? `Log Comparison (${attachedLogs.length})`
+              : 'Log Analysis'
             : activeTab === 'race'
             ? 'Race Strategy'
             : mode === 'strict'
@@ -609,7 +808,6 @@ export default function Home() {
     }
   };
 
-  // --- ログイン画面 ---
   if (authChecking) {
     return (
       <div style={{ minHeight: '100vh', background: t.bg, color: t.muted, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui, sans-serif' }}>
@@ -879,13 +1077,13 @@ export default function Home() {
                 onClick={saveSettings}
                 style={{ padding: '9px 18px', borderRadius: 10, border: 'none', background: t.accent, color: t.accentText, fontWeight: 700, fontSize: 13, cursor: 'pointer' }}
               >
-                保存して反映
+                保存
               </button>
             </div>
           </section>
         )}
 
-        <nav style={{ marginTop: 14, display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+        <nav style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginTop: 14 }}>
           {TABS.map((tab) => {
             const active = activeTab === tab.id;
             return (
@@ -894,145 +1092,131 @@ export default function Home() {
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
                 style={{
-                  padding: '10px 8px',
-                  borderRadius: 12,
+                  padding: '12px 14px',
+                  borderRadius: 14,
                   border: `1px solid ${active ? t.accent : t.border}`,
                   background: active ? t.accent : t.card,
                   color: active ? t.accentText : t.text,
+                  textAlign: 'left',
                   cursor: 'pointer',
-                  textAlign: 'center',
                   boxShadow: t.shadow,
                 }}
               >
-                <div style={{ fontSize: 13, fontWeight: 700 }}>{tab.label}</div>
-                <div style={{ fontSize: 10, opacity: active ? 0.9 : 0.65, marginTop: 2 }}>{tab.desc}</div>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{tab.label}</div>
+                <div style={{ fontSize: 11, opacity: active ? 0.9 : 0.7, marginTop: 2 }}>{tab.desc}</div>
               </button>
             );
           })}
         </nav>
 
-        <main style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {activeTab === 'condition' && (
-            <section style={{ padding: 18, borderRadius: 16, border: `1px solid ${t.border}`, background: t.card, boxShadow: t.shadow }}>
-              <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>Intervals.icu 負荷推移</div>
-              <LoadChart series={activeSeries} theme={t} isSample={loadSeries.length === 0} />
-              <div style={{ marginTop: 14, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <a href="https://intervals.icu" target="_blank" rel="noreferrer" style={{ fontSize: 12, color: t.text, textDecoration: 'none', padding: '6px 12px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg }}>
-                  Intervals.icu を開く
-                </a>
-                <a href="https://www.strava.com" target="_blank" rel="noreferrer" style={{ fontSize: 12, color: t.text, textDecoration: 'none', padding: '6px 12px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg }}>
-                  Strava
-                </a>
-              </div>
-            </section>
-          )}
+        <main style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.7fr) minmax(280px, 1fr)', gap: 14, marginTop: 14, alignItems: 'start' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {activeTab === 'coach' && renderQueryForm('練習メニュー、疲労感、ケアなどを相談...')}
 
-          {activeTab === 'log' && (
-            <section style={{ padding: 18, borderRadius: 16, border: `1px solid ${t.border}`, background: t.card, boxShadow: t.shadow }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 14, fontWeight: 700 }}>ログ読込・解析メモ</span>
-                <label style={{ fontSize: 12, color: t.accent, cursor: 'pointer', fontWeight: 700 }}>
-                  GPX / TCX / CSV / TXT を読込
-                  <input type="file" accept=".gpx,.tcx,.csv,.txt" onChange={handleFileAttach} style={{ display: 'none' }} />
-                </label>
-              </div>
-              <textarea
-                rows={5}
-                value={noteContext}
-                onChange={(e) => setNoteContext(e.target.value)}
-                placeholder="ファイルを読み込むとここに抜粋が入ります。主観的な疲労感や路面状況も書き足せます。"
-                style={{ width: '100%', boxSizing: 'border-box', padding: 12, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 12 }}
-              />
-              {noteContext.trim() && (
-                <div style={{ marginTop: 6, textAlign: 'right' }}>
-                  <button type="button" onClick={() => setNoteContext('')} style={{ fontSize: 12, color: '#e11d48', background: 'none', border: 'none', cursor: 'pointer' }}>
-                    クリア
-                  </button>
+            {activeTab === 'log' && (
+              <section style={{ padding: 16, borderRadius: 16, border: `1px solid ${t.border}`, background: t.card, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 15 }}>TCX / GPX / CSV 全文パース＆比較分析</div>
+                    <div style={{ fontSize: 12, color: t.muted }}>2本以上追加すると、心肺効率（EF）・デカップリング・パワー変化を比較評価します。</div>
+                  </div>
+                  <label style={{ padding: '8px 14px', borderRadius: 10, background: t.accent, color: t.accentText, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                    ファイル追加（複数可）
+                    <input type="file" accept=".tcx,.gpx,.csv,.txt" multiple onChange={handleFileAttach} style={{ display: 'none' }} />
+                  </label>
                 </div>
-              )}
-            </section>
-          )}
 
-          {activeTab === 'race' && (
-            <section style={{ padding: 18, borderRadius: 16, border: `1px solid ${t.border}`, background: t.card, boxShadow: t.shadow }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 14, fontWeight: 700 }}>レース逆算・通過計画メモ</span>
-                <a href="https://ultrapacer.com" target="_blank" rel="noreferrer" style={{ fontSize: 12, color: t.accent, textDecoration: 'none', fontWeight: 700 }}>
-                  UltraPacer を開く
-                </a>
-              </div>
-              <textarea
-                rows={4}
-                value={raceContext}
-                onChange={(e) => setRaceContext(e.target.value)}
-                placeholder="ターゲットレース名、距離・獲得標高、UltraPacer / Ghost Table の通過予定や気になる区間を記入..."
-                style={{ width: '100%', boxSizing: 'border-box', padding: 12, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 12 }}
-              />
-            </section>
-          )}
+                {attachedLogs.length > 0 && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
+                    {attachedLogs.map((item) => (
+                      <div key={item.id} style={{ padding: 10, borderRadius: 12, border: `1px solid ${t.border}`, background: t.subBg }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, alignItems: 'center' }}>
+                          <span style={{ fontSize: 12, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.fileName}</span>
+                          <button type="button" onClick={() => removeAttachedLog(item.id)} style={{ border: 'none', background: 'none', color: t.muted, cursor: 'pointer', fontSize: 12 }}>×</button>
+                        </div>
+                        {item.kind === 'tcx' && (
+                          <div style={{ fontSize: 11, color: t.muted, marginTop: 4 }}>
+                            {item.summary.distKm}km / {item.summary.durationLabel} / EF:{item.summary.ef || '-'} / Lap:{item.summary.lapCount}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
 
-          {renderQueryForm(
-            activeTab === 'log'
-              ? 'このログの評価と次回の改善点を相談...'
-              : activeTab === 'race'
-              ? '序盤の抑え方、エイド滞在、補給方針を相談...'
-              : activeTab === 'condition'
-              ? '今の疲労度から休養か練習かを相談...'
-              : '練習メニュー、疲労感、ケアなどを相談...'
-          )}
+                <textarea
+                  value={noteContext}
+                  onChange={(e) => setNoteContext(e.target.value)}
+                  placeholder="気温、シューズ、体感、比較したいポイントなどがあればメモ..."
+                  rows={3}
+                  style={{ width: '100%', padding: 12, borderRadius: 12, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 13 }}
+                />
 
-          {visibleReports.map((rep) => (
-            <article
-              key={rep.id}
-              style={{
-                padding: 18,
-                borderRadius: 16,
-                border: `1px solid ${rep.isError ? t.errorBorder : t.border}`,
-                background: rep.isError ? t.errorBg : t.card,
-                boxShadow: t.shadow,
-              }}
-            >
-              <div
+                {renderQueryForm(attachedLogs.length >= 2 ? '添付した複数ログの心肺・パワー変化を比較評価して...' : 'ログの振り返りや改善点を質問...')}
+              </section>
+            )}
+
+            {activeTab === 'condition' && (
+              <section style={{ padding: 16, borderRadius: 16, border: `1px solid ${t.border}`, background: t.card, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ fontWeight: 700, fontSize: 15 }}>コンディション診断</div>
+                {renderQueryForm('今日の睡眠・HRV・CTL/ATL/TSBを踏まえて練習可否を相談...')}
+              </section>
+            )}
+
+            {activeTab === 'race' && (
+              <section style={{ padding: 16, borderRadius: 16, border: `1px solid ${t.border}`, background: t.card, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ fontWeight: 700, fontSize: 15 }}>レース戦略・通過計画</div>
+                <textarea
+                  value={raceContext}
+                  onChange={(e) => setRaceContext(e.target.value)}
+                  placeholder="目標タイム、累積標高、エイド計画、補給方針..."
+                  rows={3}
+                  style={{ width: '100%', padding: 12, borderRadius: 12, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 13 }}
+                />
+                {renderQueryForm('レースの通過計画や補給戦略を相談...')}
+              </section>
+            )}
+
+            {visibleReports.map((r) => (
+              <article
+                key={r.id}
                 style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 8,
-                  paddingBottom: 10,
-                  marginBottom: 12,
-                  borderBottom: `1px solid ${rep.isError ? t.errorBorder : t.border}`,
-                  fontSize: 12,
-                  flexWrap: 'wrap',
+                  padding: 18,
+                  borderRadius: 16,
+                  border: `1px solid ${r.isError ? t.errorBorder : t.border}`,
+                  background: r.isError ? t.errorBg : t.card,
+                  boxShadow: t.shadow,
                 }}
               >
-                <div>
-                  <strong style={{ color: rep.isError ? t.errorText : t.accent }}>{rep.title}</strong>
-                  {rep.query && <span style={{ color: t.muted, marginLeft: 8 }}>「{rep.query}」</span>}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span style={{ color: t.muted }}>{rep.meta}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontWeight: 700, fontSize: 14, color: r.isError ? t.errorText : t.accent }}>{r.title}</span>
+                    {r.meta && <span style={{ fontSize: 11, color: t.muted }}>{r.meta}</span>}
+                  </div>
                   <button
                     type="button"
-                    onClick={() => handleCopy(rep.id, rep.text)}
-                    style={{
-                      padding: '3px 8px',
-                      borderRadius: 6,
-                      border: `1px solid ${t.border}`,
-                      background: t.subBg,
-                      color: t.muted,
-                      fontSize: 11,
-                      cursor: 'pointer',
-                    }}
+                    onClick={() => handleCopy(r.id, r.text)}
+                    style={{ padding: '4px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 11, cursor: 'pointer' }}
                   >
-                    {copiedId === rep.id ? 'コピー済' : 'コピー'}
+                    {copiedId === r.id ? 'コピー済' : 'コピー'}
                   </button>
                 </div>
-              </div>
-              <div style={{ lineHeight: 1.75, fontSize: 14, color: rep.isError ? t.errorText : t.text }}>
-                {renderFormattedText(rep.text, t)}
-              </div>
-            </article>
-          ))}
+                {r.query && (
+                  <div style={{ fontSize: 12, color: t.muted, marginBottom: 10, paddingBottom: 8, borderBottom: `1px solid ${t.border}` }}>
+                    Q: {r.query}
+                  </div>
+                )}
+                <div style={{ fontSize: 14, lineHeight: 1.7, color: r.isError ? t.errorText : t.text }}>
+                  {renderFormattedText(r.text, t)}
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <aside style={{ padding: 16, borderRadius: 16, border: `1px solid ${t.border}`, background: t.card, boxShadow: t.shadow }}>
+            <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Training Load（直近推移）</div>
+            <LoadChart series={activeSeries} theme={t} isSample={loadSeries.length === 0} />
+          </aside>
         </main>
       </div>
     </div>
