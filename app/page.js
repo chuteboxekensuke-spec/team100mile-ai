@@ -797,8 +797,9 @@ export default function Home() {
                 <input type="file" accept=".tcx,.gpx,.csv,.txt" multiple onChange={handleFileAttach} />
                 {activeLog && (
                   <>
-                    <LeafletRouteMap coords={activeLog.coords} theme={t} />
-                    <ActivityMetricsChart logs={attachedLogs} activeLogId={activeLog.id} onSelectLog={setSelectedLogId} onRemoveLog={handleRemoveLog} theme={t} />
+<MapErrorBoundary resetKey={activeLog.id} theme={t}>
+  <LeafletRouteMap coords={activeLog.coords} theme={t} />
+</MapErrorBoundary>
                   </>
                 )}
                 <textarea value={noteContext} onChange={(e) => setNoteContext(e.target.value)} placeholder="ログメモ" rows={2} style={{ padding: 10, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
