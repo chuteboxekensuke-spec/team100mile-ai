@@ -8,6 +8,7 @@ const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
 const supabase = SUPABASE_URL && SUPABASE_ANON_KEY ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
+
 const STORAGE_KEYS = {
   geminiKey: 'team100mile_gemini_key',
   intervalsAthleteId: 'team100mile_intervals_athlete_id',
@@ -17,7 +18,17 @@ const STORAGE_KEYS = {
   history: 'team100mile_chat_history',
   loadSeries: 'team100mile_load_series',
   periodStats: 'team100mile_period_stats',
+  coachConfig: 'team100mile_coach_config', // 追加
+  recentActivities: 'team100mile_recent_activities', // 追加
 };
+
+const DEFAULT_COACH_CONFIG = {
+  weights: { kaburagi: 0.7, team: 0.2, general: 0.1 },
+  positivityLevel: 0,     // 0: 事実・指摘ベース / 1: 最小限の肯定 / 2: 標準
+  challengeFirst: true,   // 根拠が乏しい前提は留保・反証
+  useKaburagiTone: true,  // 鏑木さん資料の言い回しを優先
+};
+
 
 const TABS = [
   { id: 'coach', label: 'コーチ', desc: '相談・ブリーフィング' },
@@ -603,6 +614,11 @@ export default function Home() {
   const [intervalsApiKey, setIntervalsApiKey] = useState('');
   const [loadSeries, setLoadSeries] = useState([]);
   const [periodStats, setPeriodStats] = useState(null);
+　const [coachConfig, setCoachConfig] = useState(DEFAULT_COACH_CONFIG);
+  const [recentActivities, setRecentActivities] = useState([]);
+  const [deepDiveActId, setDeepDiveActId] = useState('');
+  const [deepDiveStartKm, setDeepDiveStartKm] = useState('');
+  const [deepDiveEndKm, setDeepDiveEndKm] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [input, setInput] = useState('');
   const [noteContext, setNoteContext] = useState('');
