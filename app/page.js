@@ -94,39 +94,37 @@ function isValidLatLng(lat, lon) {
 }
 
 function computeGarminLikeElevGain(altitudes, options = {}) {
-  const smoothWindow = options.smoothWindow ?? 3;
-  const minStepM = options.minStepM ?? 0.05;
-  const maxJumpM = options.maxJumpM ?? 120;
+  const minStepM = options.minStepM ?? 0.5;
+  const maxJumpM = options.maxJumpM ?? 80;
 
   const clean = (altitudes || []).filter((v) => typeof v === 'number' && Number.isFinite(v));
   if (clean.length < 2) return { gainM: 0, minAlt: null, maxAlt: null };
 
-  const halfWin = Math.max(0, Math.floor(smoothWindow / 2));
-  const smoothed = halfWin === 0
-    ? clean
-    : clean.map((_, i) => {
-        const start = Math.max(0, i - halfWin);
-        const end = Math.min(clean.length, i + halfWin + 1);
-        let sum = 0;
-        for (let j = start; j < end; j++) sum += clean[j];
-        return sum / (end - start);
-      });
-
+  let rawGain = 0;
   let gainM = 0;
-  let prev = smoothed[0];
-  let minAlt = smoothed[0];
-  let maxAlt = smoothed[0];
+  let prev = clean[0];
+  let minAlt = clean[0];
+  let maxAlt = clean[0];
 
-  for (let i = 1; i < smoothed.length; i++) {
-    const cur = smoothed[i];
+  for (let i = 1; i < clean.length; i++) {
+    const cur = clean[i];
     if (cur < minAlt) minAlt = cur;
     if (cur > maxAlt) maxAlt = cur;
     const diff = cur - prev;
-    if (diff > minStepM && diff < maxJumpM) {
-      gainM += diff;
+    if (diff > 0 && diff < maxJumpM) {
+      rawGain += diff;
+      if (diff >= minStepM) gainM += diff;
     }
     prev = cur;
   }
+
+  console.log('[TCX elev debug]', {
+    count: clean.length,
+    minAlt: Math.round(minAlt),
+    maxAlt: Math.round(maxAlt),
+    rawGain: Math.round(rawGain),
+    gainM: Math.round(gainM),
+  });
 
   return {
     gainM: Math.round(gainM),
