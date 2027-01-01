@@ -977,7 +977,7 @@ export default function Home() {
                       onClick={handleToggleFullSplits}
                       style={{ padding: '6px 10px', borderRadius: 8, border: `1px solid ${expandFullSplits ? t.accent : t.border}`, background: expandFullSplits ? t.accent : t.subBg, color: expandFullSplits ? t.accentText : t.text, fontSize: 11, cursor: 'pointer' }}
                     >
-                      {expandFullSplits ? '要約に戻す' : '全1km展開'}
+                      {expandFullSplits ? '要約に戻す' : '全区間展開'}
                     </button>
                   )}
                   {activityDetailLoading && <span style={{ color: t.accent, fontSize: 11 }}>再取得中...</span>}
