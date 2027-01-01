@@ -94,13 +94,14 @@ function isValidLatLng(lat, lon) {
 }
 
 function computeGarminLikeElevGain(altitudes, options = {}) {
-  const smoothWindow = options.smoothWindow ?? 3;
-  const minStepM = options.minStepM ?? 1.2;
+  const smoothWindow = options.smoothWindow ?? 5;
+  const minStepM = options.minStepM ?? 0.2;
   const maxJumpM = options.maxJumpM ?? 80;
 
   const clean = (altitudes || []).filter((v) => typeof v === 'number' && Number.isFinite(v));
   if (clean.length < 2) return { gainM: 0, minAlt: null, maxAlt: null };
 
+  // 1. 移動平均で平滑化
   const halfWin = Math.floor(smoothWindow / 2);
   const smoothed = clean.map((_, i) => {
     const start = Math.max(0, i - halfWin);
@@ -110,6 +111,29 @@ function computeGarminLikeElevGain(altitudes, options = {}) {
     return sum / (end - start);
   });
 
+  // 2. 累積上昇（D+）を連続積算（Lap境界をまたいでも継続）
+  let gainM = 0;
+  let prev = smoothed[0];
+  let minAlt = smoothed[0];
+  let maxAlt = smoothed[0];
+
+  for (let i = 1; i < smoothed.length; i++) {
+    const cur = smoothed[i];
+    if (cur < minAlt) minAlt = cur;
+    if (cur > maxAlt) maxAlt = cur;
+    const diff = cur - prev;
+    if (diff > 0 && diff < maxJumpM && diff >= minStepM) {
+      gainM += diff;
+    }
+    prev = cur;
+  }
+
+  return {
+    gainM: Math.round(gainM),
+    minAlt: Math.round(minAlt),
+    maxAlt: Math.round(maxAlt),
+  };
+}
   let gainM = 0;
   let prev = smoothed[0];
   let minAlt = smoothed[0];
