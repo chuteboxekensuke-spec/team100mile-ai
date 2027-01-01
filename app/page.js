@@ -17,7 +17,6 @@ const STORAGE_KEYS = {
   history: 'team100mile_chat_history',
   loadSeries: 'team100mile_load_series',
   periodStats: 'team100mile_period_stats',
-  recentActivities: 'team100mile_recent_activities',
 };
 
 const TABS = [
@@ -604,8 +603,6 @@ export default function Home() {
   const [intervalsApiKey, setIntervalsApiKey] = useState('');
   const [loadSeries, setLoadSeries] = useState([]);
   const [periodStats, setPeriodStats] = useState(null);
-  const [recentActivities, setRecentActivities] = useState([]);
-  const [deepDiveActId, setDeepDiveActId] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [input, setInput] = useState('');
   const [noteContext, setNoteContext] = useState('');
@@ -640,7 +637,6 @@ export default function Home() {
     try { const h = JSON.parse(localStorage.getItem(STORAGE_KEYS.history) || '[]'); if (h.length) setReports(h); } catch {}
     try { const s = JSON.parse(localStorage.getItem(STORAGE_KEYS.loadSeries) || '[]'); if (s.length) setLoadSeries(s); } catch {}
     try { const p = JSON.parse(localStorage.getItem(STORAGE_KEYS.periodStats) || 'null'); if (p?.thisWeek) setPeriodStats(p); } catch {}
-    try { const ra = JSON.parse(localStorage.getItem(STORAGE_KEYS.recentActivities) || '[]'); if (Array.isArray(ra)) setRecentActivities(ra); } catch {}
     if (!supabase) { setAuthChecking(false); return; }
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session);
@@ -697,9 +693,9 @@ export default function Home() {
   };
 
   const clearIntervals = async () => {
-    setIntervalsAthleteId(''); setIntervalsApiKey(''); setLoadSeries([]); setPeriodStats(null); setRecentActivities([]); setDeepDiveActId('');
+    setIntervalsAthleteId(''); setIntervalsApiKey(''); setLoadSeries([]); setPeriodStats(null);
     localStorage.removeItem(STORAGE_KEYS.intervalsAthleteId); localStorage.removeItem(STORAGE_KEYS.intervalsApiKey);
-    localStorage.removeItem(STORAGE_KEYS.loadSeries); localStorage.removeItem(STORAGE_KEYS.periodStats); localStorage.removeItem(STORAGE_KEYS.recentActivities);
+    localStorage.removeItem(STORAGE_KEYS.loadSeries); localStorage.removeItem(STORAGE_KEYS.periodStats);
     if (supabase && session?.user) {
       await supabase.from('user_preferences').upsert({ user_id: session.user.id, theme: themeMode, mode, intervals_athlete_id: '', gemini_key: apiKey.trim(), intervals_api_key: '', updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
     }
@@ -738,25 +734,10 @@ export default function Home() {
     try {
       const logBlock = attachedLogs.length ? '【添付ログ】\n' + attachedLogs.map((x) => x.compactText).join('\n') : '';
       const msg = [trimmed, logBlock, noteContext.trim(), raceContext.trim()].filter(Boolean).join('\n\n');
-      const deepDiveRequest = deepDiveActId ? { activityId: deepDiveActId, fullWorkout: true } : null;
-      const res = await fetch(GAS_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          message: msg,
-          apiKey: apiKey.trim(),
-          mode,
-          tab: activeTab,
-          intervalsAthleteId: intervalsAthleteId.trim(),
-          intervalsApiKey: intervalsApiKey.trim(),
-          tcxSummaries: attachedLogs.map((x) => x.summary),
-          deepDiveRequest,
-        }),
-      });
+      const res = await fetch(GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ message: msg, apiKey: apiKey.trim(), mode, intervalsAthleteId: intervalsAthleteId.trim(), intervalsApiKey: intervalsApiKey.trim(), tcxSummaries: attachedLogs.map((x) => x.summary) }) });
       const data = await res.json();
       if (data.loadSeries?.length) { setLoadSeries(data.loadSeries); localStorage.setItem(STORAGE_KEYS.loadSeries, JSON.stringify(data.loadSeries)); }
       if (data.periodStats) { setPeriodStats(data.periodStats); localStorage.setItem(STORAGE_KEYS.periodStats, JSON.stringify(data.periodStats)); }
-      if (Array.isArray(data.recentActivities)) { setRecentActivities(data.recentActivities); localStorage.setItem(STORAGE_KEYS.recentActivities, JSON.stringify(data.recentActivities)); }
       const item = { id: String(Date.now()), tab: activeTab, title: 'Coach Briefing', meta: new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }), query: trimmed, text: data.error ? `エラー: ${data.error}` : data.reply, isError: Boolean(data.error) };
       const next = [item, ...reports].slice(0, 30);
       setReports(next); localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(next));
@@ -883,15 +864,6 @@ export default function Home() {
               </div>
             )}
             {activeTab === 'race' && <textarea value={raceContext} onChange={(e) => setRaceContext(e.target.value)} placeholder="レース計画メモ" rows={3} style={{ padding: 12, borderRadius: 12, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />}
-            {recentActivities.length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', padding: '8px 12px', borderRadius: 12, background: t.card, border: `1px solid ${t.border}`, fontSize: 11 }}>
-                <span style={{ color: t.muted }}>秒単位深掘り（ワークアウト選択）:</span>
-                <select value={deepDiveActId} onChange={(e) => setDeepDiveActId(e.target.value)} style={{ padding: '4px 8px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, maxWidth: 360 }}>
-                  <option value="">なし（直近7日1km推移のみ）</option>
-                  {recentActivities.map((a) => <option key={a.id} value={a.id}>{a.date} {a.name} ({a.distKm}km)</option>)}
-                </select>
-              </div>
-            )}
             <form onSubmit={handleSubmit} style={{ display: 'flex', gap: 8, padding: 12, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow }}>
               <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="相談を入力..." style={{ flex: 1, padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
               <button type="submit" disabled={loading} style={{ padding: '11px 18px', background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>{loading ? '分析中...' : '相談する'}</button>
