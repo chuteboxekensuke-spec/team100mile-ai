@@ -17,6 +17,7 @@ const STORAGE_KEYS = {
   history: 'team100mile_chat_history',
   loadSeries: 'team100mile_load_series',
   periodStats: 'team100mile_period_stats',
+  recentActivities: 'team100mile_recent_activities',
 };
 
 const TABS = [
@@ -323,7 +324,7 @@ function LeafletRouteMap({ coords, theme }) {
 function ActivityMetricsChart({ logs, activeLogId, onSelectLog, onRemoveLog, theme }) {
   const [metric, setMetric] = useState('alt');
   const [overlayAll, setOverlayAll] = useState(true);
-  const [hoverIdx, setHoverIdx] = useState(null);
+  const [, setHoverIdx] = useState(null);
 
   const meta = {
     hr: { label: '心拍', unit: 'bpm', fmt: (v) => `${Math.round(v)}` },
@@ -603,6 +604,10 @@ export default function Home() {
   const [intervalsApiKey, setIntervalsApiKey] = useState('');
   const [loadSeries, setLoadSeries] = useState([]);
   const [periodStats, setPeriodStats] = useState(null);
+  const [recentActivities, setRecentActivities] = useState([]);
+  const [selectedActivityId, setSelectedActivityId] = useState('');
+  const [selectedActivityDetail, setSelectedActivityDetail] = useState(null);
+  const [activityDetailLoading, setActivityDetailLoading] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [input, setInput] = useState('');
   const [noteContext, setNoteContext] = useState('');
@@ -637,6 +642,7 @@ export default function Home() {
     try { const h = JSON.parse(localStorage.getItem(STORAGE_KEYS.history) || '[]'); if (h.length) setReports(h); } catch {}
     try { const s = JSON.parse(localStorage.getItem(STORAGE_KEYS.loadSeries) || '[]'); if (s.length) setLoadSeries(s); } catch {}
     try { const p = JSON.parse(localStorage.getItem(STORAGE_KEYS.periodStats) || 'null'); if (p?.thisWeek) setPeriodStats(p); } catch {}
+    try { const ra = JSON.parse(localStorage.getItem(STORAGE_KEYS.recentActivities) || '[]'); if (ra.length) setRecentActivities(ra); } catch {}
     if (!supabase) { setAuthChecking(false); return; }
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session);
@@ -694,8 +700,10 @@ export default function Home() {
 
   const clearIntervals = async () => {
     setIntervalsAthleteId(''); setIntervalsApiKey(''); setLoadSeries([]); setPeriodStats(null);
+    setRecentActivities([]); setSelectedActivityId(''); setSelectedActivityDetail(null);
     localStorage.removeItem(STORAGE_KEYS.intervalsAthleteId); localStorage.removeItem(STORAGE_KEYS.intervalsApiKey);
     localStorage.removeItem(STORAGE_KEYS.loadSeries); localStorage.removeItem(STORAGE_KEYS.periodStats);
+    localStorage.removeItem(STORAGE_KEYS.recentActivities);
     if (supabase && session?.user) {
       await supabase.from('user_preferences').upsert({ user_id: session.user.id, theme: themeMode, mode, intervals_athlete_id: '', gemini_key: apiKey.trim(), intervals_api_key: '', updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
     }
@@ -725,6 +733,36 @@ export default function Home() {
     });
   };
 
+  const handleSelectActivity = async (activityId) => {
+    setSelectedActivityId(activityId);
+    if (!activityId) {
+      setSelectedActivityDetail(null);
+      return;
+    }
+    if (!GAS_URL || !intervalsAthleteId.trim() || !intervalsApiKey.trim()) return;
+    setActivityDetailLoading(true);
+    try {
+      const res = await fetch(GAS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'activity_detail',
+          activityId,
+          intervalsAthleteId: intervalsAthleteId.trim(),
+          intervalsApiKey: intervalsApiKey.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (data.selectedActivityDetail) {
+        setSelectedActivityDetail(data.selectedActivityDetail);
+      } else if (data.error) {
+        setSelectedActivityDetail({ id: activityId, error: data.error, text: data.error });
+      }
+    } finally {
+      setActivityDetailLoading(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     const trimmed = input.trim();
@@ -734,11 +772,35 @@ export default function Home() {
     try {
       const logBlock = attachedLogs.length ? '【添付ログ】\n' + attachedLogs.map((x) => x.compactText).join('\n') : '';
       const msg = [trimmed, logBlock, noteContext.trim(), raceContext.trim()].filter(Boolean).join('\n\n');
-      const res = await fetch(GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ message: msg, apiKey: apiKey.trim(), mode, intervalsAthleteId: intervalsAthleteId.trim(), intervalsApiKey: intervalsApiKey.trim(), tcxSummaries: attachedLogs.map((x) => x.summary) }) });
+      const res = await fetch(GAS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'coach',
+          tab: activeTab,
+          selectedActivityId,
+          message: msg,
+          apiKey: apiKey.trim(),
+          mode,
+          intervalsAthleteId: intervalsAthleteId.trim(),
+          intervalsApiKey: intervalsApiKey.trim(),
+          tcxSummaries: attachedLogs.map((x) => x.summary),
+        }),
+      });
       const data = await res.json();
       if (data.loadSeries?.length) { setLoadSeries(data.loadSeries); localStorage.setItem(STORAGE_KEYS.loadSeries, JSON.stringify(data.loadSeries)); }
       if (data.periodStats) { setPeriodStats(data.periodStats); localStorage.setItem(STORAGE_KEYS.periodStats, JSON.stringify(data.periodStats)); }
-      const item = { id: String(Date.now()), tab: activeTab, title: 'Coach Briefing', meta: new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }), query: trimmed, text: data.error ? `エラー: ${data.error}` : data.reply, isError: Boolean(data.error) };
+      if (Array.isArray(data.recentActivities)) {
+        setRecentActivities(data.recentActivities);
+        localStorage.setItem(STORAGE_KEYS.recentActivities, JSON.stringify(data.recentActivities));
+      }
+      if (data.selectedActivityDetail) setSelectedActivityDetail(data.selectedActivityDetail);
+      const metaParts = [
+        new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }),
+        data.modelUsed ? data.modelUsed : '',
+        data.webSearchUsed ? 'WEB検索あり' : '',
+      ].filter(Boolean);
+      const item = { id: String(Date.now()), tab: activeTab, title: 'Coach Briefing', meta: metaParts.join(' · '), query: trimmed, text: data.error ? `エラー: ${data.error}` : data.reply, isError: Boolean(data.error) };
       const next = [item, ...reports].slice(0, 30);
       setReports(next); localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(next));
       if (supabase && session?.user) await supabase.from('coach_reports').insert({ user_id: session.user.id, tab: item.tab, title: item.title, meta: item.meta, query: item.query, text: item.text, is_error: item.isError });
@@ -864,6 +926,33 @@ export default function Home() {
               </div>
             )}
             {activeTab === 'race' && <textarea value={raceContext} onChange={(e) => setRaceContext(e.target.value)} placeholder="レース計画メモ" rows={3} style={{ padding: 12, borderRadius: 12, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />}
+
+            {recentActivities.length > 0 && (
+              <div style={{ padding: '10px 14px', borderRadius: 14, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
+                  <label style={{ color: t.muted, fontWeight: 600 }}>詳細評価するワークアウト:</label>
+                  <select
+                    value={selectedActivityId}
+                    onChange={(e) => handleSelectActivity(e.target.value)}
+                    style={{ flex: 1, minWidth: 220, padding: '7px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }}
+                  >
+                    <option value="">（選択なし・直近7日1km詳細のみ）</option>
+                    {recentActivities.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.date} | {a.name} ({a.distKm}km / D+{a.elevM}m)
+                      </option>
+                    ))}
+                  </select>
+                  {activityDetailLoading && <span style={{ color: t.accent, fontSize: 11 }}>再取得中...</span>}
+                </div>
+                {selectedActivityDetail?.text && (
+                  <pre style={{ margin: 0, padding: 10, borderRadius: 10, background: t.subBg, border: `1px solid ${t.border}`, fontSize: 11, lineHeight: 1.5, color: t.text, maxHeight: 180, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
+                    {selectedActivityDetail.text}
+                  </pre>
+                )}
+              </div>
+            )}
+
             <form onSubmit={handleSubmit} style={{ display: 'flex', gap: 8, padding: 12, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow }}>
               <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="相談を入力..." style={{ flex: 1, padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
               <button type="submit" disabled={loading} style={{ padding: '11px 18px', background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>{loading ? '分析中...' : '相談する'}</button>
