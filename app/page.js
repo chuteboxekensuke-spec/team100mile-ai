@@ -17,17 +17,7 @@ const STORAGE_KEYS = {
   history: 'team100mile_chat_history',
   loadSeries: 'team100mile_load_series',
   periodStats: 'team100mile_period_stats',
-  // [追加] コーチ微調整設定 & 直近アクティビティ一覧
-  coachConfig: 'team100mile_coach_config',
   recentActivities: 'team100mile_recent_activities',
-};
-
-// [追加] 後から微調整できるコーチ設定のデフォルト値
-const DEFAULT_COACH_CONFIG = {
-  weights: { kaburagi: 0.7, team: 0.2, general: 0.1 },
-  positivityLevel: 0, // 0: 事実・指摘のみ / 1: 最小限の肯定 / 2: 標準
-  challengeFirst: true,
-  useKaburagiTone: true,
 };
 
 const TABS = [
@@ -614,12 +604,8 @@ export default function Home() {
   const [intervalsApiKey, setIntervalsApiKey] = useState('');
   const [loadSeries, setLoadSeries] = useState([]);
   const [periodStats, setPeriodStats] = useState(null);
-  // [追加] コーチ微調整設定 & 直近アクティビティ一覧 & 秒単位深掘り指定
-  const [coachConfig, setCoachConfig] = useState(DEFAULT_COACH_CONFIG);
   const [recentActivities, setRecentActivities] = useState([]);
   const [deepDiveActId, setDeepDiveActId] = useState('');
-  const [deepDiveStartKm, setDeepDiveStartKm] = useState('');
-  const [deepDiveEndKm, setDeepDiveEndKm] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [input, setInput] = useState('');
   const [noteContext, setNoteContext] = useState('');
@@ -654,8 +640,6 @@ export default function Home() {
     try { const h = JSON.parse(localStorage.getItem(STORAGE_KEYS.history) || '[]'); if (h.length) setReports(h); } catch {}
     try { const s = JSON.parse(localStorage.getItem(STORAGE_KEYS.loadSeries) || '[]'); if (s.length) setLoadSeries(s); } catch {}
     try { const p = JSON.parse(localStorage.getItem(STORAGE_KEYS.periodStats) || 'null'); if (p?.thisWeek) setPeriodStats(p); } catch {}
-    // [追加] コーチ設定・直近アクティビティ復元
-    try { const c = JSON.parse(localStorage.getItem(STORAGE_KEYS.coachConfig) || 'null'); if (c?.weights) setCoachConfig(c); } catch {}
     try { const ra = JSON.parse(localStorage.getItem(STORAGE_KEYS.recentActivities) || '[]'); if (Array.isArray(ra)) setRecentActivities(ra); } catch {}
     if (!supabase) { setAuthChecking(false); return; }
     supabase.auth.getSession().then(({ data }) => {
@@ -700,7 +684,6 @@ export default function Home() {
     localStorage.setItem(STORAGE_KEYS.geminiKey, apiKey.trim());
     localStorage.setItem(STORAGE_KEYS.intervalsAthleteId, intervalsAthleteId.trim());
     localStorage.setItem(STORAGE_KEYS.intervalsApiKey, intervalsApiKey.trim());
-    localStorage.setItem(STORAGE_KEYS.coachConfig, JSON.stringify(coachConfig)); // [追加]
     if (supabase && session?.user) {
       await supabase.from('user_preferences').upsert({ user_id: session.user.id, theme: themeMode, mode, intervals_athlete_id: intervalsAthleteId.trim(), gemini_key: apiKey.trim(), intervals_api_key: intervalsApiKey.trim(), updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
     }
@@ -714,7 +697,7 @@ export default function Home() {
   };
 
   const clearIntervals = async () => {
-    setIntervalsAthleteId(''); setIntervalsApiKey(''); setLoadSeries([]); setPeriodStats(null); setRecentActivities([]);
+    setIntervalsAthleteId(''); setIntervalsApiKey(''); setLoadSeries([]); setPeriodStats(null); setRecentActivities([]); setDeepDiveActId('');
     localStorage.removeItem(STORAGE_KEYS.intervalsAthleteId); localStorage.removeItem(STORAGE_KEYS.intervalsApiKey);
     localStorage.removeItem(STORAGE_KEYS.loadSeries); localStorage.removeItem(STORAGE_KEYS.periodStats); localStorage.removeItem(STORAGE_KEYS.recentActivities);
     if (supabase && session?.user) {
@@ -755,10 +738,7 @@ export default function Home() {
     try {
       const logBlock = attachedLogs.length ? '【添付ログ】\n' + attachedLogs.map((x) => x.compactText).join('\n') : '';
       const msg = [trimmed, logBlock, noteContext.trim(), raceContext.trim()].filter(Boolean).join('\n\n');
-      // [追加] 指定がある場合のみ秒単位ストリームを要求
-      const deepDiveRequest = deepDiveActId && (deepDiveStartKm !== '' || deepDiveEndKm !== '')
-        ? { activityId: deepDiveActId, startKm: Number(deepDiveStartKm) || 0, endKm: Number(deepDiveEndKm) || 0 }
-        : null;
+      const deepDiveRequest = deepDiveActId ? { activityId: deepDiveActId, fullWorkout: true } : null;
       const res = await fetch(GAS_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -766,17 +746,17 @@ export default function Home() {
           message: msg,
           apiKey: apiKey.trim(),
           mode,
+          tab: activeTab,
           intervalsAthleteId: intervalsAthleteId.trim(),
           intervalsApiKey: intervalsApiKey.trim(),
           tcxSummaries: attachedLogs.map((x) => x.summary),
-          coachConfig, // [追加]
-          deepDiveRequest, // [追加]
+          deepDiveRequest,
         }),
       });
       const data = await res.json();
       if (data.loadSeries?.length) { setLoadSeries(data.loadSeries); localStorage.setItem(STORAGE_KEYS.loadSeries, JSON.stringify(data.loadSeries)); }
       if (data.periodStats) { setPeriodStats(data.periodStats); localStorage.setItem(STORAGE_KEYS.periodStats, JSON.stringify(data.periodStats)); }
-      if (Array.isArray(data.recentActivities)) { setRecentActivities(data.recentActivities); localStorage.setItem(STORAGE_KEYS.recentActivities, JSON.stringify(data.recentActivities)); } // [追加]
+      if (Array.isArray(data.recentActivities)) { setRecentActivities(data.recentActivities); localStorage.setItem(STORAGE_KEYS.recentActivities, JSON.stringify(data.recentActivities)); }
       const item = { id: String(Date.now()), tab: activeTab, title: 'Coach Briefing', meta: new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }), query: trimmed, text: data.error ? `エラー: ${data.error}` : data.reply, isError: Boolean(data.error) };
       const next = [item, ...reports].slice(0, 30);
       setReports(next); localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(next));
@@ -862,25 +842,6 @@ export default function Home() {
                 <input type="password" autoComplete="new-password" name="t100m_intervals_key" value={intervalsApiKey} onChange={(e) => setIntervalsApiKey(e.target.value)} placeholder="API Key" style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
               </label>
             </div>
-            {/* [追加] ナレッジ比率・トーンの微調整 */}
-            <div style={{ paddingTop: 10, borderTop: `1px solid ${t.border}`, display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 10, fontSize: 11, color: t.muted }}>
-              <label>鏑木さん資料 {Math.round(coachConfig.weights.kaburagi * 100)}%
-                <input type="range" min="0.1" max="0.9" step="0.05" value={coachConfig.weights.kaburagi} onChange={(e) => setCoachConfig((c) => ({ ...c, weights: { ...c.weights, kaburagi: Number(e.target.value) } }))} style={{ width: '100%' }} />
-              </label>
-              <label>チーム資料 {Math.round(coachConfig.weights.team * 100)}%
-                <input type="range" min="0" max="0.6" step="0.05" value={coachConfig.weights.team} onChange={(e) => setCoachConfig((c) => ({ ...c, weights: { ...c.weights, team: Number(e.target.value) } }))} style={{ width: '100%' }} />
-              </label>
-              <label>一般知識 {Math.round(coachConfig.weights.general * 100)}%
-                <input type="range" min="0" max="0.5" step="0.05" value={coachConfig.weights.general} onChange={(e) => setCoachConfig((c) => ({ ...c, weights: { ...c.weights, general: Number(e.target.value) } }))} style={{ width: '100%' }} />
-              </label>
-              <label>トーン
-                <select value={coachConfig.positivityLevel} onChange={(e) => setCoachConfig((c) => ({ ...c, positivityLevel: Number(e.target.value) }))} style={{ width: '100%', padding: '6px 8px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }}>
-                  <option value={0}>事実・指摘のみ（称賛なし）</option>
-                  <option value={1}>最小限の肯定のみ</option>
-                  <option value={2}>標準</option>
-                </select>
-              </label>
-            </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button type="button" onClick={saveSettings} style={{ padding: '9px 18px', background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>保存</button>
             </div>
@@ -922,17 +883,13 @@ export default function Home() {
               </div>
             )}
             {activeTab === 'race' && <textarea value={raceContext} onChange={(e) => setRaceContext(e.target.value)} placeholder="レース計画メモ" rows={3} style={{ padding: 12, borderRadius: 12, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />}
-            {/* [追加] オンデマンド秒単位深掘り（指定時のみ送信） */}
             {recentActivities.length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', padding: '8px 12px', borderRadius: 12, background: t.card, border: `1px solid ${t.border}`, fontSize: 11 }}>
-                <span style={{ color: t.muted }}>秒単位深掘り:</span>
-                <select value={deepDiveActId} onChange={(e) => setDeepDiveActId(e.target.value)} style={{ padding: '4px 8px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, maxWidth: 240 }}>
-                  <option value="">なし（7日1kmのみ）</option>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', padding: '8px 12px', borderRadius: 12, background: t.card, border: `1px solid ${t.border}`, fontSize: 11 }}>
+                <span style={{ color: t.muted }}>秒単位深掘り（ワークアウト選択）:</span>
+                <select value={deepDiveActId} onChange={(e) => setDeepDiveActId(e.target.value)} style={{ padding: '4px 8px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, maxWidth: 360 }}>
+                  <option value="">なし（直近7日1km推移のみ）</option>
                   {recentActivities.map((a) => <option key={a.id} value={a.id}>{a.date} {a.name} ({a.distKm}km)</option>)}
                 </select>
-                <input type="number" step="0.5" min="0" value={deepDiveStartKm} onChange={(e) => setDeepDiveStartKm(e.target.value)} placeholder="開始km" style={{ width: 68, padding: '4px 6px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
-                <span>〜</span>
-                <input type="number" step="0.5" min="0" value={deepDiveEndKm} onChange={(e) => setDeepDiveEndKm(e.target.value)} placeholder="終了km" style={{ width: 68, padding: '4px 6px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
               </div>
             )}
             <form onSubmit={handleSubmit} style={{ display: 'flex', gap: 8, padding: 12, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow }}>
