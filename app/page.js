@@ -98,10 +98,18 @@ function parseTcxFull(rawText, fileName) {
   const lapEls = Array.from(doc.getElementsByTagName('Lap'));
   const points = [];
   let totalTimeSec = 0, totalDistM = 0, totalElevGainM = 0, prevAlt = null;
-  lapEls.forEach((lapEl) => {
-    totalTimeSec += Number(getTagText(lapEl, 'TotalTimeSeconds')) || 0;
-    totalDistM += Number(getTagText(lapEl, 'DistanceMeters')) || 0;
-    Array.from(lapEl.getElementsByTagName('Trackpoint')).forEach((tp) => {
+
+  const lapSummaries = lapEls.map((lapEl, idx) => {
+    const lapSec = Number(getTagText(lapEl, 'TotalTimeSeconds')) || 0;
+    const lapDistM = Number(getTagText(lapEl, 'DistanceMeters')) || 0;
+    totalTimeSec += lapSec;
+    totalDistM += lapDistM;
+
+    const tps = Array.from(lapEl.getElementsByTagName('Trackpoint'));
+    const lapHrs = [];
+    const lapWs = [];
+
+    tps.forEach((tp) => {
       const latRaw = getTagText(tp, 'LatitudeDegrees').trim();
       const lonRaw = getTagText(tp, 'LongitudeDegrees').trim();
       const lat = latRaw === '' ? null : Number(latRaw);
@@ -112,6 +120,8 @@ function parseTcxFull(rawText, fileName) {
       const alt = Number(getTagText(tp, 'AltitudeMeters'));
       const distM = Number(getTagText(tp, 'DistanceMeters'));
       if (Number.isFinite(alt)) { if (prevAlt != null && alt - prevAlt > 0.5) totalElevGainM += alt - prevAlt; prevAlt = alt; }
+      if (hr && hr > 30) lapHrs.push(hr);
+      if (watts && watts > 0) lapWs.push(watts);
       points.push({
         lat: isValidLatLng(lat, lon) ? lat : null,
         lon: isValidLatLng(lat, lon) ? lon : null,
@@ -122,16 +132,27 @@ function parseTcxFull(rawText, fileName) {
         alt: Number.isFinite(alt) ? Number(alt.toFixed(1)) : null,
       });
     });
+
+    const lapAvgHr = lapHrs.length ? Math.round(lapHrs.reduce((a, b) => a + b, 0) / lapHrs.length) : null;
+    const lapAvgW = lapWs.length ? Math.round(lapWs.reduce((a, b) => a + b, 0) / lapWs.length) : null;
+    const pace = lapDistM > 0 && lapSec > 0 ? formatPaceSec(lapSec / (lapDistM / 1000)) : '-';
+    return `L${idx + 1}:${(lapDistM / 1000).toFixed(2)}km/${formatDuration(lapSec)}(${pace}${lapAvgHr ? `,HR${lapAvgHr}` : ''}${lapAvgW ? `,${lapAvgW}W` : ''})`;
   });
+
   const hrs = points.map((p) => p.hr).filter(Boolean);
   const ws = points.map((p) => p.watts).filter(Boolean);
   const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null;
   const avgW = ws.length ? Math.round(ws.reduce((a, b) => a + b, 0) / ws.length) : null;
   const distKm = Number((totalDistM / 1000).toFixed(2));
   const summary = { fileName, sport: 'TCX', distKm, durationSec: Math.round(totalTimeSec), durationLabel: formatDuration(totalTimeSec), elevGainM: Math.round(totalElevGainM), avgPace: formatPaceSec(totalDistM > 0 ? totalTimeSec / (totalDistM / 1000) : 0), avgHr, avgW, ef: avgW && avgHr ? Number((avgW / avgHr).toFixed(2)) : null };
+  const compactText = [
+    `[TCX:${fileName}] ${distKm}km / ${summary.durationLabel} / D+${summary.elevGainM}m / HR:${avgHr || '-'} / W:${avgW || '-'}`,
+    lapSummaries.length ? `Laps: ${lapSummaries.slice(0, 24).join(' | ')}` : '',
+  ].filter(Boolean).join('\n');
+
   return {
     summary,
-    compactText: `[TCX:${fileName}] ${distKm}km / ${summary.durationLabel} / D+${summary.elevGainM}m / HR:${avgHr || '-'} / W:${avgW || '-'}`,
+    compactText,
     coords: downsample(points.filter((p) => isValidLatLng(p.lat, p.lon)).map((p) => [p.lat, p.lon]), 350),
     chartSeries: downsample(points, 220),
   };
@@ -607,7 +628,6 @@ export default function Home() {
   const [recentActivities, setRecentActivities] = useState([]);
   const [selectedActivityId, setSelectedActivityId] = useState('');
   const [selectedActivityDetail, setSelectedActivityDetail] = useState(null);
-  const [expandFullSplits, setExpandFullSplits] = useState(false);
   const [activityDetailLoading, setActivityDetailLoading] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [input, setInput] = useState('');
@@ -741,7 +761,7 @@ export default function Home() {
     });
   };
 
-  const fetchActivityDetail = async (activityId, fullSplits) => {
+  const fetchActivityDetail = async (activityId) => {
     if (!activityId) {
       setSelectedActivityDetail(null);
       return;
@@ -764,7 +784,7 @@ export default function Home() {
         body: JSON.stringify({
           action: 'activity_detail',
           activityId,
-          expandFullSplits: Boolean(fullSplits),
+          expandFullSplits: false,
           intervalsAthleteId: intervalsAthleteId.trim(),
           intervalsApiKey: intervalsApiKey.trim(),
         }),
@@ -803,15 +823,7 @@ export default function Home() {
 
   const handleSelectActivity = async (activityId) => {
     setSelectedActivityId(activityId);
-    await fetchActivityDetail(activityId, expandFullSplits);
-  };
-
-  const handleToggleFullSplits = async () => {
-    const next = !expandFullSplits;
-    setExpandFullSplits(next);
-    if (selectedActivityId) {
-      await fetchActivityDetail(selectedActivityId, next);
-    }
+    await fetchActivityDetail(activityId);
   };
 
   const handleSubmit = async (e) => {
@@ -830,7 +842,7 @@ export default function Home() {
           action: 'coach',
           tab: activeTab,
           selectedActivityId: activeTab === 'condition' ? selectedActivityId : '',
-          expandFullSplits: activeTab === 'condition' ? expandFullSplits : false,
+          expandFullSplits: false,
           message: msg,
           apiKey: apiKey.trim(),
           mode,
@@ -1006,15 +1018,6 @@ export default function Home() {
                       </option>
                     ))}
                   </select>
-                  {selectedActivityId && (
-                    <button
-                      type="button"
-                      onClick={handleToggleFullSplits}
-                      style={{ padding: '6px 10px', borderRadius: 8, border: `1px solid ${expandFullSplits ? t.accent : t.border}`, background: expandFullSplits ? t.accent : t.subBg, color: expandFullSplits ? t.accentText : t.text, fontSize: 11, cursor: 'pointer' }}
-                    >
-                      {expandFullSplits ? '要約に戻す' : '全区間展開'}
-                    </button>
-                  )}
                   {activityDetailLoading && <span style={{ color: t.accent, fontSize: 11 }}>再取得中...</span>}
                 </div>
                 {selectedActivityDetail?.isLongRun && (
