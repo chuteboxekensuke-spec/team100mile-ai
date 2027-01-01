@@ -93,14 +93,10 @@ function isValidLatLng(lat, lon) {
   return true;
 }
 
-function computeGarminLikeElevGain(altitudes, options = {}) {
-  const minStepM = options.minStepM ?? 0.5;
-  const maxJumpM = options.maxJumpM ?? 80;
-
+function computeRawElevGain(altitudes, maxJumpM = 120) {
   const clean = (altitudes || []).filter((v) => typeof v === 'number' && Number.isFinite(v));
   if (clean.length < 2) return { gainM: 0, minAlt: null, maxAlt: null };
 
-  let rawGain = 0;
   let gainM = 0;
   let prev = clean[0];
   let minAlt = clean[0];
@@ -112,19 +108,10 @@ function computeGarminLikeElevGain(altitudes, options = {}) {
     if (cur > maxAlt) maxAlt = cur;
     const diff = cur - prev;
     if (diff > 0 && diff < maxJumpM) {
-      rawGain += diff;
-      if (diff >= minStepM) gainM += diff;
+      gainM += diff;
     }
     prev = cur;
   }
-
-  console.log('[TCX elev debug]', {
-    count: clean.length,
-    minAlt: Math.round(minAlt),
-    maxAlt: Math.round(maxAlt),
-    rawGain: Math.round(rawGain),
-    gainM: Math.round(gainM),
-  });
 
   return {
     gainM: Math.round(gainM),
@@ -187,7 +174,7 @@ function parseTcxFull(rawText, fileName) {
     return { idx, lapSec, lapDistM, lapAvgHr, lapMaxHr, lapAvgW, paceSecKm, label };
   });
 
-  const elevStats = computeGarminLikeElevGain(altitudes, { smoothWindow: 3, minStepM: 1.2, maxJumpM: 80 });
+  const elevStats = computeRawElevGain(altitudes, 120);
   const totalElevGainM = elevStats.gainM;
 
   const wVals = lapMeta.map((l) => l.lapAvgW).filter((v) => v != null).sort((a, b) => a - b);
@@ -306,7 +293,7 @@ function parseGpxFull(rawText, fileName) {
     if (isValidLatLng(lat, lon)) { prevLat = lat; prevLon = lon; }
     if (ms) prevMs = ms;
   });
-  const elevStats = computeGarminLikeElevGain(altitudes, { smoothWindow: 3, minStepM: 1.2, maxJumpM: 80 });
+  const elevStats = computeRawElevGain(altitudes, 120);
   const dur = t0 && t1 ? Math.max(0, (t1 - t0) / 1000) : 0, distKm = Number((totalDistM / 1000).toFixed(2));
   const hrs = points.map((p) => p.hr).filter(Boolean);
   const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null;
