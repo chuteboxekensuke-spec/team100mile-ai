@@ -93,11 +93,52 @@ function isValidLatLng(lat, lon) {
   return true;
 }
 
+function computeGarminLikeElevGain(altitudes, options = {}) {
+  const smoothWindow = options.smoothWindow ?? 3;
+  const minStepM = options.minStepM ?? 1.2;
+  const maxJumpM = options.maxJumpM ?? 80;
+
+  const clean = (altitudes || []).filter((v) => typeof v === 'number' && Number.isFinite(v));
+  if (clean.length < 2) return { gainM: 0, minAlt: null, maxAlt: null };
+
+  const halfWin = Math.floor(smoothWindow / 2);
+  const smoothed = clean.map((_, i) => {
+    const start = Math.max(0, i - halfWin);
+    const end = Math.min(clean.length, i + halfWin + 1);
+    let sum = 0;
+    for (let j = start; j < end; j++) sum += clean[j];
+    return sum / (end - start);
+  });
+
+  let gainM = 0;
+  let prev = smoothed[0];
+  let minAlt = smoothed[0];
+  let maxAlt = smoothed[0];
+
+  for (let i = 1; i < smoothed.length; i++) {
+    const cur = smoothed[i];
+    if (cur < minAlt) minAlt = cur;
+    if (cur > maxAlt) maxAlt = cur;
+    const diff = cur - prev;
+    if (diff > 0 && diff < maxJumpM && diff >= minStepM) {
+      gainM += diff;
+    }
+    prev = cur;
+  }
+
+  return {
+    gainM: Math.round(gainM),
+    minAlt: Math.round(minAlt),
+    maxAlt: Math.round(maxAlt),
+  };
+}
+
 function parseTcxFull(rawText, fileName) {
   const doc = new DOMParser().parseFromString(rawText, 'application/xml');
   const lapEls = Array.from(doc.getElementsByTagName('Lap'));
   const points = [];
-  let totalTimeSec = 0, totalDistM = 0, totalElevGainM = 0, prevAlt = null;
+  const altitudes = [];
+  let totalTimeSec = 0, totalDistM = 0;
   let maxHrAll = null;
 
   const lapMeta = lapEls.map((lapEl, idx) => {
@@ -120,7 +161,7 @@ function parseTcxFull(rawText, fileName) {
       const spd = Number(getTagText(tp, 'Speed')) || null;
       const alt = Number(getTagText(tp, 'AltitudeMeters'));
       const distM = Number(getTagText(tp, 'DistanceMeters'));
-      if (Number.isFinite(alt)) { if (prevAlt != null && alt - prevAlt > 0.5) totalElevGainM += alt - prevAlt; prevAlt = alt; }
+      if (Number.isFinite(alt)) altitudes.push(alt);
       if (hr && hr > 30) {
         lapHrs.push(hr);
         if (maxHrAll == null || hr > maxHrAll) maxHrAll = hr;
@@ -146,7 +187,9 @@ function parseTcxFull(rawText, fileName) {
     return { idx, lapSec, lapDistM, lapAvgHr, lapMaxHr, lapAvgW, paceSecKm, label };
   });
 
-  // 疾走/リカバリー分類（パワー優先、なければペース）
+  const elevStats = computeGarminLikeElevGain(altitudes, { smoothWindow: 3, minStepM: 1.2, maxJumpM: 80 });
+  const totalElevGainM = elevStats.gainM;
+
   const wVals = lapMeta.map((l) => l.lapAvgW).filter((v) => v != null).sort((a, b) => a - b);
   const pVals = lapMeta.map((l) => l.paceSecKm).filter((v) => v != null && Number.isFinite(v)).sort((a, b) => a - b);
   const midW = wVals.length ? wVals[Math.floor(wVals.length / 2)] : null;
@@ -176,7 +219,6 @@ function parseTcxFull(rawText, fileName) {
   const restAvgW = avgOf(restLaps, (l) => l.lapAvgW);
   const workMaxHr = avgOf([workLaps.reduce((m, l) => (l.lapMaxHr != null && (m == null || l.lapMaxHr > m) ? l.lapMaxHr : m), null)], (v) => v);
 
-  // 24ラップ超でも全体像を残すサンプリング
   const sampleLaps = (arr, maxCount = 24) => {
     if (arr.length <= maxCount) return arr;
     const picked = [];
@@ -190,7 +232,6 @@ function parseTcxFull(rawText, fileName) {
   const sampled = sampleLaps(lapMeta, 24);
   const isSampled = lapMeta.length > 24;
 
-  // 前半/後半の簡易比較（長めのインターバルで垂れを把握）
   const half = Math.max(1, Math.floor(lapMeta.length / 2));
   const firstHalfW = avgOf(lapMeta.slice(0, half), (l) => l.lapAvgW);
   const secondHalfW = avgOf(lapMeta.slice(half), (l) => l.lapAvgW);
@@ -209,7 +250,9 @@ function parseTcxFull(rawText, fileName) {
     distKm,
     durationSec: Math.round(totalTimeSec),
     durationLabel: formatDuration(totalTimeSec),
-    elevGainM: Math.round(totalElevGainM),
+    elevGainM: totalElevGainM,
+    elevMinM: elevStats.minAlt,
+    elevMaxM: elevStats.maxAlt,
     avgPace: formatPaceSec(totalDistM > 0 ? totalTimeSec / (totalDistM / 1000) : 0),
     avgHr,
     maxHr: maxHrAll,
@@ -245,7 +288,8 @@ function parseTcxFull(rawText, fileName) {
 function parseGpxFull(rawText, fileName) {
   const trkpts = Array.from(new DOMParser().parseFromString(rawText, 'application/xml').getElementsByTagName('trkpt'));
   const points = [];
-  let totalDistM = 0, totalElevGainM = 0, prevLat = null, prevLon = null, prevAlt = null, prevMs = null, t0 = null, t1 = null;
+  const altitudes = [];
+  let totalDistM = 0, prevLat = null, prevLon = null, prevMs = null, t0 = null, t1 = null;
   trkpts.forEach((pt) => {
     const latAttr = pt.getAttribute('lat');
     const lonAttr = pt.getAttribute('lon');
@@ -253,19 +297,20 @@ function parseGpxFull(rawText, fileName) {
     const lon = lonAttr == null || lonAttr.trim() === '' ? NaN : Number(lonAttr);
     const alt = Number(getTagText(pt, 'ele')), ms = Date.parse(getTagText(pt, 'time')) || null;
     const hr = Number(getTagText(pt, 'hr')) || null;
+    if (Number.isFinite(alt)) altitudes.push(alt);
     if (prevLat != null && prevLon != null && isValidLatLng(lat, lon)) {
       const seg = haversineM(prevLat, prevLon, lat, lon); totalDistM += seg;
-      if (Number.isFinite(alt) && prevAlt != null && alt - prevAlt > 0.5) totalElevGainM += alt - prevAlt;
       points.push({ lat, lon, distKm: Number((totalDistM / 1000).toFixed(3)), hr: hr && hr > 30 ? hr : null, watts: null, paceSecKm: prevMs && ms && ms > prevMs ? Math.min(1800, Math.round(1000 / (seg / ((ms - prevMs) / 1000)))) : null, alt: Number.isFinite(alt) ? Number(alt.toFixed(1)) : null });
     }
     if (ms && !t0) t0 = ms; if (ms) t1 = ms;
     if (isValidLatLng(lat, lon)) { prevLat = lat; prevLon = lon; }
-    if (Number.isFinite(alt)) prevAlt = alt; if (ms) prevMs = ms;
+    if (ms) prevMs = ms;
   });
+  const elevStats = computeGarminLikeElevGain(altitudes, { smoothWindow: 3, minStepM: 1.2, maxJumpM: 80 });
   const dur = t0 && t1 ? Math.max(0, (t1 - t0) / 1000) : 0, distKm = Number((totalDistM / 1000).toFixed(2));
   const hrs = points.map((p) => p.hr).filter(Boolean);
   const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null;
-  const summary = { fileName, sport: 'GPX', distKm, durationSec: Math.round(dur), durationLabel: formatDuration(dur), elevGainM: Math.round(totalElevGainM), avgPace: formatPaceSec(distKm > 0 ? dur / distKm : 0), avgHr };
+  const summary = { fileName, sport: 'GPX', distKm, durationSec: Math.round(dur), durationLabel: formatDuration(dur), elevGainM: elevStats.gainM, avgPace: formatPaceSec(distKm > 0 ? dur / distKm : 0), avgHr };
   return {
     summary,
     compactText: `[GPX:${fileName}] ${distKm}km / ${summary.durationLabel} / D+${summary.elevGainM}m / HR:${avgHr || '-'}`,
@@ -845,7 +890,7 @@ export default function Home() {
     });
   };
 
-const fetchActivityDetail = async (activityId) => {
+  const fetchActivityDetail = async (activityId) => {
     if (!activityId) {
       setSelectedActivityDetail(null);
       return;
