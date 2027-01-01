@@ -845,7 +845,7 @@ export default function Home() {
     });
   };
 
-const fetchActivityDetail = async (activityId, retryCount = 0) => {
+const fetchActivityDetail = async (activityId) => {
     if (!activityId) {
       setSelectedActivityDetail(null);
       return;
@@ -857,7 +857,7 @@ const fetchActivityDetail = async (activityId, retryCount = 0) => {
     }
     const controller = new AbortController();
     detailAbortRef.current = controller;
-    const timer = setTimeout(() => controller.abort(), 35000);
+    const timer = setTimeout(() => controller.abort(), 18000);
 
     setActivityDetailLoading(true);
     try {
@@ -883,16 +883,10 @@ const fetchActivityDetail = async (activityId, retryCount = 0) => {
     } catch (err) {
       if (err?.name === 'AbortError') {
         if (detailAbortRef.current === controller) {
-          if (retryCount < 1) {
-            clearTimeout(timer);
-            detailAbortRef.current = null;
-            await fetchActivityDetail(activityId, retryCount + 1);
-            return;
-          }
           setSelectedActivityDetail({
             id: activityId,
             error: 'timeout',
-            text: '通信がタイムアウトしました（35秒×2回）。時間をおいて再試行してください。',
+            text: '取得に時間がかかっています（18秒）。別のワークアウトを選ぶか、少し時間をおいて再選択してください。',
           });
         }
       } else {
