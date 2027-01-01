@@ -98,8 +98,9 @@ function parseTcxFull(rawText, fileName) {
   const lapEls = Array.from(doc.getElementsByTagName('Lap'));
   const points = [];
   let totalTimeSec = 0, totalDistM = 0, totalElevGainM = 0, prevAlt = null;
+  let maxHrAll = null;
 
-  const lapSummaries = lapEls.map((lapEl, idx) => {
+  const lapMeta = lapEls.map((lapEl, idx) => {
     const lapSec = Number(getTagText(lapEl, 'TotalTimeSeconds')) || 0;
     const lapDistM = Number(getTagText(lapEl, 'DistanceMeters')) || 0;
     totalTimeSec += lapSec;
@@ -120,7 +121,10 @@ function parseTcxFull(rawText, fileName) {
       const alt = Number(getTagText(tp, 'AltitudeMeters'));
       const distM = Number(getTagText(tp, 'DistanceMeters'));
       if (Number.isFinite(alt)) { if (prevAlt != null && alt - prevAlt > 0.5) totalElevGainM += alt - prevAlt; prevAlt = alt; }
-      if (hr && hr > 30) lapHrs.push(hr);
+      if (hr && hr > 30) {
+        lapHrs.push(hr);
+        if (maxHrAll == null || hr > maxHrAll) maxHrAll = hr;
+      }
       if (watts && watts > 0) lapWs.push(watts);
       points.push({
         lat: isValidLatLng(lat, lon) ? lat : null,
@@ -134,20 +138,100 @@ function parseTcxFull(rawText, fileName) {
     });
 
     const lapAvgHr = lapHrs.length ? Math.round(lapHrs.reduce((a, b) => a + b, 0) / lapHrs.length) : null;
+    const lapMaxHr = lapHrs.length ? Math.max(...lapHrs) : null;
     const lapAvgW = lapWs.length ? Math.round(lapWs.reduce((a, b) => a + b, 0) / lapWs.length) : null;
-    const pace = lapDistM > 0 && lapSec > 0 ? formatPaceSec(lapSec / (lapDistM / 1000)) : '-';
-    return `L${idx + 1}:${(lapDistM / 1000).toFixed(2)}km/${formatDuration(lapSec)}(${pace}${lapAvgHr ? `,HR${lapAvgHr}` : ''}${lapAvgW ? `,${lapAvgW}W` : ''})`;
+    const paceSecKm = lapDistM > 0 && lapSec > 0 ? lapSec / (lapDistM / 1000) : null;
+    const paceLabel = paceSecKm ? formatPaceSec(paceSecKm) : '-';
+    const label = `L${idx + 1}:${(lapDistM / 1000).toFixed(2)}km/${formatDuration(lapSec)}(${paceLabel}${lapAvgHr ? `,HR${lapAvgHr}` : ''}${lapMaxHr ? `/max${lapMaxHr}` : ''}${lapAvgW ? `,${lapAvgW}W` : ''})`;
+    return { idx, lapSec, lapDistM, lapAvgHr, lapMaxHr, lapAvgW, paceSecKm, label };
   });
+
+  // 疾走/リカバリー分類（パワー優先、なければペース）
+  const wVals = lapMeta.map((l) => l.lapAvgW).filter((v) => v != null).sort((a, b) => a - b);
+  const pVals = lapMeta.map((l) => l.paceSecKm).filter((v) => v != null && Number.isFinite(v)).sort((a, b) => a - b);
+  const midW = wVals.length ? wVals[Math.floor(wVals.length / 2)] : null;
+  const midPace = pVals.length ? pVals[Math.floor(pVals.length / 2)] : null;
+
+  const workLaps = [];
+  const restLaps = [];
+  lapMeta.forEach((l) => {
+    let isWork = false;
+    if (midW != null && l.lapAvgW != null) {
+      isWork = l.lapAvgW >= midW;
+    } else if (midPace != null && l.paceSecKm != null) {
+      isWork = l.paceSecKm <= midPace;
+    } else {
+      isWork = l.idx % 2 === 0;
+    }
+    (isWork ? workLaps : restLaps).push(l);
+  });
+
+  const avgOf = (arr, getter) => {
+    const vals = arr.map(getter).filter((v) => typeof v === 'number' && Number.isFinite(v));
+    if (!vals.length) return null;
+    return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+  };
+
+  const workAvgW = avgOf(workLaps, (l) => l.lapAvgW);
+  const restAvgW = avgOf(restLaps, (l) => l.lapAvgW);
+  const workMaxHr = avgOf([workLaps.reduce((m, l) => (l.lapMaxHr != null && (m == null || l.lapMaxHr > m) ? l.lapMaxHr : m), null)], (v) => v);
+
+  // 24ラップ超でも全体像を残すサンプリング
+  const sampleLaps = (arr, maxCount = 24) => {
+    if (arr.length <= maxCount) return arr;
+    const picked = [];
+    for (let i = 0; i < maxCount; i++) {
+      const idx = Math.round((i * (arr.length - 1)) / (maxCount - 1));
+      if (!picked.some((x) => x.idx === arr[idx].idx)) picked.push(arr[idx]);
+    }
+    return picked;
+  };
+
+  const sampled = sampleLaps(lapMeta, 24);
+  const isSampled = lapMeta.length > 24;
+
+  // 前半/後半の簡易比較（長めのインターバルで垂れを把握）
+  const half = Math.max(1, Math.floor(lapMeta.length / 2));
+  const firstHalfW = avgOf(lapMeta.slice(0, half), (l) => l.lapAvgW);
+  const secondHalfW = avgOf(lapMeta.slice(half), (l) => l.lapAvgW);
+  const halfNote = lapMeta.length >= 4 && (firstHalfW != null || secondHalfW != null)
+    ? ` / 前後半W:${firstHalfW ?? '-'}→${secondHalfW ?? '-'}`
+    : '';
 
   const hrs = points.map((p) => p.hr).filter(Boolean);
   const ws = points.map((p) => p.watts).filter(Boolean);
   const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null;
   const avgW = ws.length ? Math.round(ws.reduce((a, b) => a + b, 0) / ws.length) : null;
   const distKm = Number((totalDistM / 1000).toFixed(2));
-  const summary = { fileName, sport: 'TCX', distKm, durationSec: Math.round(totalTimeSec), durationLabel: formatDuration(totalTimeSec), elevGainM: Math.round(totalElevGainM), avgPace: formatPaceSec(totalDistM > 0 ? totalTimeSec / (totalDistM / 1000) : 0), avgHr, avgW, ef: avgW && avgHr ? Number((avgW / avgHr).toFixed(2)) : null };
+  const summary = {
+    fileName,
+    sport: 'TCX',
+    distKm,
+    durationSec: Math.round(totalTimeSec),
+    durationLabel: formatDuration(totalTimeSec),
+    elevGainM: Math.round(totalElevGainM),
+    avgPace: formatPaceSec(totalDistM > 0 ? totalTimeSec / (totalDistM / 1000) : 0),
+    avgHr,
+    maxHr: maxHrAll,
+    avgW,
+    workAvgW,
+    restAvgW,
+    lapCount: lapMeta.length,
+    ef: avgW && avgHr ? Number((avgW / avgHr).toFixed(2)) : null,
+  };
+
+  const statsLine = lapMeta.length
+    ? `Stats: ラップ${lapMeta.length}本 / 最大HR:${maxHrAll ?? '-'} / 疾走平均W:${workAvgW ?? '-'} / リカバリー平均W:${restAvgW ?? '-'}${workMaxHr != null ? ` / 疾走最大HR:${workMaxHr}` : ''}${halfNote}`
+    : '';
+
+  const lapsLine = lapMeta.length
+    ? `${isSampled ? `Laps(抜粋${sampled.length}/${lapMeta.length}): ` : 'Laps: '}${sampled.map((l) => l.label).join(' | ')}`
+    : '';
+
   const compactText = [
-    `[TCX:${fileName}] ${distKm}km / ${summary.durationLabel} / D+${summary.elevGainM}m / HR:${avgHr || '-'} / W:${avgW || '-'}`,
-    lapSummaries.length ? `Laps: ${lapSummaries.slice(0, 24).join(' | ')}` : '',
+    `[TCX:${fileName}] ${distKm}km / ${summary.durationLabel} / D+${summary.elevGainM}m / HR:${avgHr || '-'} (max ${maxHrAll || '-'}) / W:${avgW || '-'}`,
+    statsLine,
+    lapsLine,
   ].filter(Boolean).join('\n');
 
   return {
