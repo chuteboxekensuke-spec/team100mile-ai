@@ -618,6 +618,7 @@ export default function Home() {
   const [copiedId, setCopiedId] = useState('');
   const [loading, setLoading] = useState(false);
   const [reports, setReports] = useState([WELCOME_REPORT]);
+  const detailAbortRef = useRef(null);
   const t = THEMES[themeMode];
 
   const loadUserData = useCallback(async (user) => {
@@ -656,6 +657,12 @@ export default function Home() {
     });
     return () => listener?.subscription?.unsubscribe();
   }, [loadUserData]);
+
+  useEffect(() => {
+    return () => {
+      if (detailAbortRef.current) detailAbortRef.current.abort();
+    };
+  }, []);
 
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
@@ -740,11 +747,20 @@ export default function Home() {
       return;
     }
     if (!GAS_URL || !intervalsAthleteId.trim() || !intervalsApiKey.trim()) return;
+
+    if (detailAbortRef.current) {
+      detailAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    detailAbortRef.current = controller;
+    const timer = setTimeout(() => controller.abort(), 20000);
+
     setActivityDetailLoading(true);
     try {
       const res = await fetch(GAS_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        signal: controller.signal,
         body: JSON.stringify({
           action: 'activity_detail',
           activityId,
@@ -753,6 +769,7 @@ export default function Home() {
           intervalsApiKey: intervalsApiKey.trim(),
         }),
       });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (data.selectedActivityDetail) {
         setSelectedActivityDetail(data.selectedActivityDetail);
@@ -760,9 +777,27 @@ export default function Home() {
         setSelectedActivityDetail({ id: activityId, error: data.error, text: data.error });
       }
     } catch (err) {
-      setSelectedActivityDetail({ id: activityId, error: 'network', text: `通信エラー: ${err?.message || err}` });
+      if (err?.name === 'AbortError') {
+        if (detailAbortRef.current === controller) {
+          setSelectedActivityDetail({
+            id: activityId,
+            error: 'timeout',
+            text: '通信がタイムアウトしました（20秒）。時間をおいて再試行してください。',
+          });
+        }
+      } else {
+        setSelectedActivityDetail({
+          id: activityId,
+          error: 'network',
+          text: `通信エラー: ${err?.message || err}`,
+        });
+      }
     } finally {
-      setActivityDetailLoading(false);
+      clearTimeout(timer);
+      if (detailAbortRef.current === controller) {
+        detailAbortRef.current = null;
+        setActivityDetailLoading(false);
+      }
     }
   };
 
