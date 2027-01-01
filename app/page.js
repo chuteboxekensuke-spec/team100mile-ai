@@ -845,7 +845,7 @@ export default function Home() {
     });
   };
 
-  const fetchActivityDetail = async (activityId) => {
+const fetchActivityDetail = async (activityId, retryCount = 0) => {
     if (!activityId) {
       setSelectedActivityDetail(null);
       return;
@@ -857,7 +857,7 @@ export default function Home() {
     }
     const controller = new AbortController();
     detailAbortRef.current = controller;
-    const timer = setTimeout(() => controller.abort(), 20000);
+    const timer = setTimeout(() => controller.abort(), 35000);
 
     setActivityDetailLoading(true);
     try {
@@ -883,10 +883,16 @@ export default function Home() {
     } catch (err) {
       if (err?.name === 'AbortError') {
         if (detailAbortRef.current === controller) {
+          if (retryCount < 1) {
+            clearTimeout(timer);
+            detailAbortRef.current = null;
+            await fetchActivityDetail(activityId, retryCount + 1);
+            return;
+          }
           setSelectedActivityDetail({
             id: activityId,
             error: 'timeout',
-            text: '通信がタイムアウトしました（20秒）。時間をおいて再試行してください。',
+            text: '通信がタイムアウトしました（35秒×2回）。時間をおいて再試行してください。',
           });
         }
       } else {
