@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { createClient } from '@supabase/supabase-js';
 
 const GAS_URL = process.env.NEXT_PUBLIC_GAS_URL || '';
@@ -229,7 +229,7 @@ function LeafletRouteMap({ coords, theme }) {
   const elRef = useRef(null);
   const mapRef = useRef(null);
 
-  const safeCoords = (() => {
+  const safeCoords = useMemo(() => {
     if (!Array.isArray(coords)) return [];
     const cleaned = [];
     for (const pt of coords) {
@@ -242,7 +242,7 @@ function LeafletRouteMap({ coords, theme }) {
       cleaned.push([lat, lon]);
     }
     return cleaned;
-  })();
+  }, [coords]);
 
   useEffect(() => {
     const container = elRef.current;
@@ -488,8 +488,8 @@ function PeriodStatsPanel({ stats, theme }) {
         {[['今週', stats.thisWeek], ['今月', stats.thisMonth]].map(([label, s]) => (
           <div key={label} style={{ padding: 10, borderRadius: 12, border: `1px solid ${theme.border}`, background: theme.subBg }}>
             <div style={{ fontSize: 10, color: theme.muted }}>{label}</div>
-            <div style={{ fontSize: 16, fontWeight: 800, color: theme.accent }}>{s.distKm} km</div>
-            <div style={{ fontSize: 11, color: theme.text }}>D+{s.elevM}m / Load {s.load}</div>
+            <div style={{ fontSize: 16, fontWeight: 800, color: theme.accent }}>{s?.distKm ?? 0} km</div>
+            <div style={{ fontSize: 11, color: theme.text }}>D+{s?.elevM ?? 0}m / Load {s?.load ?? 0}</div>
           </div>
         ))}
       </div>
@@ -607,6 +607,7 @@ export default function Home() {
   const [recentActivities, setRecentActivities] = useState([]);
   const [selectedActivityId, setSelectedActivityId] = useState('');
   const [selectedActivityDetail, setSelectedActivityDetail] = useState(null);
+  const [expandFullSplits, setExpandFullSplits] = useState(false);
   const [activityDetailLoading, setActivityDetailLoading] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [input, setInput] = useState('');
@@ -733,8 +734,7 @@ export default function Home() {
     });
   };
 
-  const handleSelectActivity = async (activityId) => {
-    setSelectedActivityId(activityId);
+  const fetchActivityDetail = async (activityId, fullSplits) => {
     if (!activityId) {
       setSelectedActivityDetail(null);
       return;
@@ -748,6 +748,7 @@ export default function Home() {
         body: JSON.stringify({
           action: 'activity_detail',
           activityId,
+          expandFullSplits: Boolean(fullSplits),
           intervalsAthleteId: intervalsAthleteId.trim(),
           intervalsApiKey: intervalsApiKey.trim(),
         }),
@@ -758,8 +759,23 @@ export default function Home() {
       } else if (data.error) {
         setSelectedActivityDetail({ id: activityId, error: data.error, text: data.error });
       }
+    } catch (err) {
+      setSelectedActivityDetail({ id: activityId, error: 'network', text: `通信エラー: ${err?.message || err}` });
     } finally {
       setActivityDetailLoading(false);
+    }
+  };
+
+  const handleSelectActivity = async (activityId) => {
+    setSelectedActivityId(activityId);
+    await fetchActivityDetail(activityId, expandFullSplits);
+  };
+
+  const handleToggleFullSplits = async () => {
+    const next = !expandFullSplits;
+    setExpandFullSplits(next);
+    if (selectedActivityId) {
+      await fetchActivityDetail(selectedActivityId, next);
     }
   };
 
@@ -778,7 +794,8 @@ export default function Home() {
         body: JSON.stringify({
           action: 'coach',
           tab: activeTab,
-          selectedActivityId,
+          selectedActivityId: activeTab === 'condition' ? selectedActivityId : '',
+          expandFullSplits: activeTab === 'condition' ? expandFullSplits : false,
           message: msg,
           apiKey: apiKey.trim(),
           mode,
@@ -805,6 +822,17 @@ export default function Home() {
       setReports(next); localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(next));
       if (supabase && session?.user) await supabase.from('coach_reports').insert({ user_id: session.user.id, tab: item.tab, title: item.title, meta: item.meta, query: item.query, text: item.text, is_error: item.isError });
       setInput('');
+    } catch (err) {
+      const item = {
+        id: String(Date.now()),
+        tab: activeTab,
+        title: 'Coach Briefing',
+        meta: 'Error',
+        query: trimmed,
+        text: `エラー: ${err?.message || '通信に失敗しました。'}`,
+        isError: true,
+      };
+      setReports((prev) => [item, ...prev].slice(0, 30));
     } finally { setLoading(false); }
   };
 
@@ -927,8 +955,8 @@ export default function Home() {
             )}
             {activeTab === 'race' && <textarea value={raceContext} onChange={(e) => setRaceContext(e.target.value)} placeholder="レース計画メモ" rows={3} style={{ padding: 12, borderRadius: 12, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />}
 
-            {recentActivities.length > 0 && (
-              <div style={{ padding: '10px 14px', borderRadius: 14, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {activeTab === 'condition' && recentActivities.length > 0 && (
+              <div style={{ padding: '12px 14px', borderRadius: 14, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
                   <label style={{ color: t.muted, fontWeight: 600 }}>詳細評価するワークアウト:</label>
                   <select
@@ -936,17 +964,32 @@ export default function Home() {
                     onChange={(e) => handleSelectActivity(e.target.value)}
                     style={{ flex: 1, minWidth: 220, padding: '7px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }}
                   >
-                    <option value="">（選択なし・直近7日1km詳細のみ）</option>
+                    <option value="">（選択なし・直近12件サマリーのみ）</option>
                     {recentActivities.map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.date} | {a.name} ({a.distKm}km / D+{a.elevM}m)
                       </option>
                     ))}
                   </select>
+                  {selectedActivityId && (
+                    <button
+                      type="button"
+                      onClick={handleToggleFullSplits}
+                      style={{ padding: '6px 10px', borderRadius: 8, border: `1px solid ${expandFullSplits ? t.accent : t.border}`, background: expandFullSplits ? t.accent : t.subBg, color: expandFullSplits ? t.accentText : t.text, fontSize: 11, cursor: 'pointer' }}
+                    >
+                      {expandFullSplits ? '要約に戻す' : '全1km展開'}
+                    </button>
+                  )}
                   {activityDetailLoading && <span style={{ color: t.accent, fontSize: 11 }}>再取得中...</span>}
                 </div>
+                {selectedActivityDetail?.isLongRun && (
+                  <div style={{ fontSize: 11, color: t.accent, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span>30km超のロング走です。TCX/GPXの完全な生データ検証は「ログ解析」タブをご利用ください。</span>
+                    <button type="button" onClick={() => setActiveTab('log')} style={{ padding: '3px 9px', borderRadius: 6, border: `1px solid ${t.accent}`, background: 'transparent', color: t.accent, fontSize: 11, cursor: 'pointer' }}>ログ解析へ</button>
+                  </div>
+                )}
                 {selectedActivityDetail?.text && (
-                  <pre style={{ margin: 0, padding: 10, borderRadius: 10, background: t.subBg, border: `1px solid ${t.border}`, fontSize: 11, lineHeight: 1.5, color: t.text, maxHeight: 180, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
+                  <pre style={{ margin: 0, padding: 10, borderRadius: 10, background: t.subBg, border: `1px solid ${t.border}`, fontSize: 11, lineHeight: 1.5, color: t.text, maxHeight: 200, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
                     {selectedActivityDetail.text}
                   </pre>
                 )}
