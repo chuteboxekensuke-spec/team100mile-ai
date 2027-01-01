@@ -134,28 +134,6 @@ function computeGarminLikeElevGain(altitudes, options = {}) {
     maxAlt: Math.round(maxAlt),
   };
 }
-  let gainM = 0;
-  let prev = smoothed[0];
-  let minAlt = smoothed[0];
-  let maxAlt = smoothed[0];
-
-  for (let i = 1; i < smoothed.length; i++) {
-    const cur = smoothed[i];
-    if (cur < minAlt) minAlt = cur;
-    if (cur > maxAlt) maxAlt = cur;
-    const diff = cur - prev;
-    if (diff > 0 && diff < maxJumpM && diff >= minStepM) {
-      gainM += diff;
-    }
-    prev = cur;
-  }
-
-  return {
-    gainM: Math.round(gainM),
-    minAlt: Math.round(minAlt),
-    maxAlt: Math.round(maxAlt),
-  };
-}
 
 function parseTcxFull(rawText, fileName) {
   const doc = new DOMParser().parseFromString(rawText, 'application/xml');
