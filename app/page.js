@@ -610,7 +610,7 @@ function ActivityMetricsChart({ logs, activeLogId, onSelectLog, onRemoveLog, the
           </button>
           <span style={{ fontSize: 11, color: theme.muted }}>縦軸: {meta.label} ({meta.unit})</span>
         </div>
-        <div style={{ display: 'flex', gap: 4 }}>
+        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
           {[['hr', '心拍'], ['pace', 'ペース'], ['power', 'パワー'], ['alt', '標高']].map(([k, l]) => (
             <button key={k} type="button" onClick={() => setMetric(k)} style={{ padding: '4px 9px', borderRadius: 8, border: `1px solid ${metric === k ? theme.accent : theme.border}`, background: metric === k ? theme.accent : theme.card, color: metric === k ? theme.accentText : theme.text, fontSize: 11, cursor: 'pointer' }}>{l}</button>
           ))}
@@ -706,9 +706,9 @@ function PeriodStatsPanel({ stats, theme }) {
 
   return (
     <div style={{ marginTop: 14, paddingTop: 14, borderTop: `1px solid ${theme.border}` }}>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 10 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginBottom: 10 }}>
         {[['今週', stats.thisWeek], ['今月', stats.thisMonth]].map(([label, s]) => (
-          <div key={label} style={{ padding: 10, borderRadius: 12, border: `1px solid ${theme.border}`, background: theme.subBg }}>
+          <div key={label} style={{ padding: 10, borderRadius: 12, border: `1px solid ${theme.border}`, background: theme.subBg, minWidth: 0 }}>
             <div style={{ fontSize: 10, color: theme.muted }}>{label}</div>
             <div style={{ fontSize: 16, fontWeight: 800, color: theme.accent }}>{s?.distKm ?? 0} km</div>
             <div style={{ fontSize: 11, color: theme.text }}>D+{s?.elevM ?? 0}m / Load {s?.load ?? 0}</div>
@@ -734,22 +734,24 @@ function PeriodStatsPanel({ stats, theme }) {
         <span>Max: {formatBarValue(maxVal)}{unitLabel}</span>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 5, height: 108, paddingTop: 14 }}>
-        {series.map((w) => {
-          const key = w.month || w.week;
-          const v = Number(w[barKey]) || 0;
-          const pct = Math.max(6, Math.round((v / maxVal) * 100));
-          const isSelected = activeItem && (activeItem.month || activeItem.week) === key;
-          return (
-            <div key={key} onMouseEnter={() => setHoveredKey(key)} onClick={() => setHoveredKey(key)} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, cursor: 'pointer' }}>
-              <div style={{ fontSize: 9, fontWeight: 700, color: isSelected ? theme.accent : theme.text, whiteSpace: 'nowrap' }}>{formatBarValue(v)}{unitLabel}</div>
-              <div style={{ width: '100%', height: 64, display: 'flex', alignItems: 'flex-end' }}>
-                <div style={{ width: '100%', height: `${pct}%`, background: isSelected ? theme.accent : theme.ctl, opacity: isSelected ? 1 : 0.82, borderRadius: '4px 4px 0 0' }} />
+      <div style={{ overflowX: 'auto', paddingBottom: 4 }}>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 5, height: 108, paddingTop: 14, minWidth: series.length > 6 ? series.length * 48 : 'auto' }}>
+          {series.map((w) => {
+            const key = w.month || w.week;
+            const v = Number(w[barKey]) || 0;
+            const pct = Math.max(6, Math.round((v / maxVal) * 100));
+            const isSelected = activeItem && (activeItem.month || activeItem.week) === key;
+            return (
+              <div key={key} onMouseEnter={() => setHoveredKey(key)} onClick={() => setHoveredKey(key)} style={{ flex: 1, minWidth: 40, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, cursor: 'pointer' }}>
+                <div style={{ fontSize: 9, fontWeight: 700, color: isSelected ? theme.accent : theme.text, whiteSpace: 'nowrap' }}>{formatBarValue(v)}{unitLabel}</div>
+                <div style={{ width: '100%', height: 64, display: 'flex', alignItems: 'flex-end' }}>
+                  <div style={{ width: '100%', height: `${pct}%`, background: isSelected ? theme.accent : theme.ctl, opacity: isSelected ? 1 : 0.82, borderRadius: '4px 4px 0 0' }} />
+                </div>
+                <div style={{ fontSize: 9, color: isSelected ? theme.text : theme.muted, whiteSpace: 'nowrap' }}>{key}</div>
               </div>
-              <div style={{ fontSize: 9, color: isSelected ? theme.text : theme.muted, whiteSpace: 'nowrap' }}>{key}</div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
 
       {activeItem && (
@@ -772,15 +774,15 @@ function LoadChart({ series, theme, isSample }) {
   const ticks = [maxV, Math.round((maxV + minV) / 2), minV];
   return (
     <div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8, marginBottom: 10 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginBottom: 10 }}>
         {[['CTL', latest.ctl, theme.ctl], ['ATL', latest.atl, theme.atl], ['TSB', latest.tsb, theme.tsb]].map(([l, v, c]) => (
-          <div key={l} style={{ padding: 10, borderRadius: 12, border: `1px solid ${theme.border}`, background: theme.subBg }}>
+          <div key={l} style={{ padding: 10, borderRadius: 12, border: `1px solid ${theme.border}`, background: theme.subBg, minWidth: 0 }}>
             <div style={{ fontSize: 10, color: theme.muted }}>{l}</div>
             <div style={{ fontSize: 20, fontWeight: 800, color: c }}>{v}</div>
           </div>
         ))}
       </div>
-      <div style={{ display: 'flex', gap: 12, fontSize: 10, color: theme.muted, marginBottom: 4 }}>
+      <div style={{ display: 'flex', gap: 12, fontSize: 10, color: theme.muted, marginBottom: 4, flexWrap: 'wrap' }}>
         <span style={{ color: theme.ctl }}>● CTL(フィットネス)</span>
         <span style={{ color: theme.atl }}>● ATL(疲労)</span>
         <span style={{ color: theme.tsb }}>● TSB(フォーム)</span>
@@ -840,8 +842,17 @@ export default function Home() {
   const [copiedId, setCopiedId] = useState('');
   const [loading, setLoading] = useState(false);
   const [reports, setReports] = useState([WELCOME_REPORT]);
+  const [isMobile, setIsMobile] = useState(false);
   const detailAbortRef = useRef(null);
   const t = THEMES[themeMode];
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
 
   const loadUserData = useCallback(async (user) => {
     if (!supabase || !user) return;
@@ -1116,7 +1127,7 @@ export default function Home() {
   if (authChecking) return <div style={{ minHeight: '100vh', background: t.bg, color: t.muted, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>読み込み中...</div>;
   if (supabase && !session) {
     return (
-      <div style={{ minHeight: '100vh', background: t.bg, color: t.text, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      <div style={{ minHeight: '100vh', background: t.bg, color: t.text, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, overflowX: 'clip' }}>
         <form onSubmit={handleAuthSubmit} style={{ width: '100%', maxWidth: 400, padding: 24, borderRadius: 16, background: t.card, color: t.text, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
             <div style={{ minWidth: 50, height: 36, padding: '0 10px', borderRadius: 10, background: 'linear-gradient(135deg,#0d9488,#06b6d4)', color: '#fff', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12 }}>T100M</div>
@@ -1140,19 +1151,19 @@ export default function Home() {
   const activeLog = attachedLogs.find((x) => x.id === selectedLogId) || attachedLogs[0] || null;
 
   return (
-    <div style={{ minHeight: '100vh', background: t.bg, color: t.text, padding: '16px 12px' }}>
-      <div style={{ maxWidth: 1080, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <div style={{ minHeight: '100vh', background: t.bg, color: t.text, padding: '16px 12px', overflowX: 'clip' }}>
+      <div style={{ maxWidth: 1080, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
         <header style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '14px 18px', borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: '1 1 240px' }}>
             <div style={{ minWidth: 54, height: 38, padding: '0 10px', borderRadius: 12, background: 'linear-gradient(135deg,#0d9488,#06b6d4)', color: '#fff', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12 }}>T100M</div>
-            <div>
+            <div style={{ minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <strong style={{ fontSize: 16 }}>Team100mile</strong>
                 <span style={{ fontSize: 11, padding: '2px 10px', borderRadius: 999, background: isIntervalsLinked ? t.badgeOkBg : t.badgeOffBg, color: isIntervalsLinked ? t.badgeOkText : t.badgeOffText, border: `1px solid ${isIntervalsLinked ? t.badgeOkBorder : t.badgeOffBorder}` }}>
                   {isIntervalsLinked ? `Intervals: ${intervalsAthleteId.trim()}` : '未連携'}
                 </span>
               </div>
-              <div style={{ fontSize: 11, color: t.muted }}>{session?.user?.email || 'Private AI Coach'}</div>
+              <div style={{ fontSize: 11, color: t.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{session?.user?.email || 'Private AI Coach'}</div>
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1171,7 +1182,7 @@ export default function Home() {
           <section style={{ padding: 16, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 12, color: t.muted }}>APIキー・連携設定</span>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button type="button" onClick={clearHistory} style={{ padding: '5px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg, color: t.muted, fontSize: 12, cursor: 'pointer' }}>履歴クリア</button>
                 <button type="button" onClick={clearIntervals} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid rgba(244,63,94,0.35)', background: 'rgba(244,63,94,0.08)', color: '#e11d48', fontSize: 12, cursor: 'pointer' }}>Intervalsクリア</button>
               </div>
@@ -1196,11 +1207,11 @@ export default function Home() {
           </section>
         )}
 
-        <nav style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 10 }}>
+        <nav style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fit,minmax(180px,1fr))', gap: 10 }}>
           {TABS.map((tab) => {
             const active = activeTab === tab.id;
             return (
-              <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} style={{ padding: '12px 14px', borderRadius: 14, border: `1px solid ${active ? t.accent : t.border}`, background: active ? t.accent : t.card, color: active ? t.accentText : t.text, textAlign: 'left', cursor: 'pointer', boxShadow: t.shadow }}>
+              <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} style={{ padding: '12px 14px', borderRadius: 14, border: `1px solid ${active ? t.accent : t.border}`, background: active ? t.accent : t.card, color: active ? t.accentText : t.text, textAlign: 'left', cursor: 'pointer', boxShadow: t.shadow, minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 14 }}>{tab.label}</div>
                 <div style={{ fontSize: 11, opacity: active ? 0.9 : 0.7, marginTop: 2 }}>{tab.desc}</div>
               </button>
@@ -1208,11 +1219,11 @@ export default function Home() {
           })}
         </nav>
 
-        <main style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.7fr) minmax(290px,1fr)', gap: 14, alignItems: 'start' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <main style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'minmax(0,1.7fr) minmax(290px,1fr)', gap: 14, alignItems: 'start', minWidth: 0 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
             {activeTab === 'log' && (
-              <div style={{ padding: 14, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <input type="file" accept=".fit,.tcx,.gpx" multiple onChange={handleFileAttach} />
+              <div style={{ padding: 14, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
+                <input type="file" accept=".fit,.tcx,.gpx" multiple onChange={handleFileAttach} style={{ maxWidth: '100%' }} />
                 {logError && (
                   <div style={{ padding: '8px 10px', borderRadius: 8, border: `1px solid ${t.errorBorder}`, background: t.errorBg, color: t.errorText, fontSize: 12 }}>
                     {logError}
@@ -1232,19 +1243,19 @@ export default function Home() {
                     />
                   </>
                 )}
-                <textarea value={noteContext} onChange={(e) => setNoteContext(e.target.value)} placeholder="ログメモ" rows={2} style={{ padding: 10, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+                <textarea value={noteContext} onChange={(e) => setNoteContext(e.target.value)} placeholder="ログメモ" rows={2} style={{ padding: 10, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, width: '100%', boxSizing: 'border-box' }} />
               </div>
             )}
-            {activeTab === 'race' && <textarea value={raceContext} onChange={(e) => setRaceContext(e.target.value)} placeholder="レース計画メモ" rows={3} style={{ padding: 12, borderRadius: 12, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />}
+            {activeTab === 'race' && <textarea value={raceContext} onChange={(e) => setRaceContext(e.target.value)} placeholder="レース計画メモ" rows={3} style={{ padding: 12, borderRadius: 12, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, width: '100%', boxSizing: 'border-box' }} />}
 
             {activeTab === 'condition' && recentActivities.length > 0 && (
-              <div style={{ padding: '12px 14px', borderRadius: 14, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ padding: '12px 14px', borderRadius: 14, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
                   <label style={{ color: t.muted, fontWeight: 600 }}>詳細評価するワークアウト:</label>
                   <select
                     value={selectedActivityId}
                     onChange={(e) => handleSelectActivity(e.target.value)}
-                    style={{ flex: 1, minWidth: 220, padding: '7px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }}
+                    style={{ flex: '1 1 200px', minWidth: 0, width: isMobile ? '100%' : 'auto', padding: '7px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }}
                   >
                     <option value="">（選択なし・直近12件サマリーのみ）</option>
                     {recentActivities.map((a) => (
@@ -1269,22 +1280,22 @@ export default function Home() {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} style={{ display: 'flex', gap: 8, padding: 12, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow }}>
-              <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="相談を入力..." style={{ flex: 1, padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
-              <button type="submit" disabled={loading} style={{ padding: '11px 18px', background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>{loading ? '分析中...' : '相談する'}</button>
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: 8, padding: 12, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, minWidth: 0 }}>
+              <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="相談を入力..." style={{ flex: 1, minWidth: 0, padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+              <button type="submit" disabled={loading} style={{ padding: '11px 18px', background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>{loading ? '分析中...' : '相談する'}</button>
             </form>
             {reports.filter((r) => activeTab === 'coach' || r.tab === activeTab || r.id === 'welcome').map((r) => (
-              <article key={r.id} style={{ padding: 18, borderRadius: 16, background: r.isError ? t.errorBg : t.card, border: `1px solid ${r.isError ? t.errorBorder : t.border}`, boxShadow: t.shadow }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                  <div style={{ fontWeight: 700, color: r.isError ? t.errorText : t.accent }}>{r.title} <span style={{ fontSize: 11, color: t.muted, fontWeight: 400 }}>{r.meta}</span></div>
-                  <button type="button" onClick={() => handleCopy(r.id, r.text)} style={{ padding: '4px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 11, cursor: 'pointer' }}>{copiedId === r.id ? 'コピー済' : 'コピー'}</button>
+              <article key={r.id} style={{ padding: 18, borderRadius: 16, background: r.isError ? t.errorBg : t.card, border: `1px solid ${r.isError ? t.errorBorder : t.border}`, boxShadow: t.shadow, minWidth: 0, overflowWrap: 'anywhere' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+                  <div style={{ fontWeight: 700, color: r.isError ? t.errorText : t.accent, minWidth: 0 }}>{r.title} <span style={{ fontSize: 11, color: t.muted, fontWeight: 400 }}>{r.meta}</span></div>
+                  <button type="button" onClick={() => handleCopy(r.id, r.text)} style={{ padding: '4px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 11, cursor: 'pointer', flexShrink: 0 }}>{copiedId === r.id ? 'コピー済' : 'コピー'}</button>
                 </div>
                 {r.query && <div style={{ fontSize: 12, color: t.muted, marginBottom: 10, paddingBottom: 8, borderBottom: `1px solid ${t.border}` }}>Q: {r.query}</div>}
                 <div style={{ fontSize: 14, lineHeight: 1.7, color: r.isError ? t.errorText : t.text }}>{renderFormattedText(r.text, t)}</div>
               </article>
             ))}
           </div>
-          <aside style={{ padding: 16, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow }}>
+          <aside style={{ padding: 16, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, minWidth: 0 }}>
             <div style={{ fontWeight: 700, marginBottom: 10 }}>Training Load</div>
             <LoadChart series={loadSeries} theme={t} isSample={!loadSeries.length} />
             <PeriodStatsPanel stats={periodStats} theme={t} />
