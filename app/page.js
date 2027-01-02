@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { createClient } from '@supabase/supabase-js';
+import FitParser from 'fit-file-parser';
 
 const GAS_URL = process.env.NEXT_PUBLIC_GAS_URL || '';
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -22,7 +23,7 @@ const STORAGE_KEYS = {
 
 const TABS = [
   { id: 'coach', label: 'コーチ', desc: '相談・ブリーフィング' },
-  { id: 'log', label: 'ログ解析', desc: 'GPX/TCX/CSV・地図・比較' },
+  { id: 'log', label: 'ログ解析', desc: 'FIT/TCX/GPX・地図・比較' },
   { id: 'condition', label: 'コンディション', desc: 'CTL/ATL/TSB・週/月累計' },
   { id: 'race', label: 'レース戦略', desc: '逆算・通過計画・補給' },
 ];
@@ -120,60 +121,7 @@ function computeRawElevGain(altitudes, maxJumpM = 120) {
   };
 }
 
-function parseTcxFull(rawText, fileName) {
-  const doc = new DOMParser().parseFromString(rawText, 'application/xml');
-  const lapEls = Array.from(doc.getElementsByTagName('Lap'));
-  const points = [];
-  const altitudes = [];
-  let totalTimeSec = 0, totalDistM = 0;
-  let maxHrAll = null;
-
-  const lapMeta = lapEls.map((lapEl, idx) => {
-    const lapSec = Number(getTagText(lapEl, 'TotalTimeSeconds')) || 0;
-    const lapDistM = Number(getTagText(lapEl, 'DistanceMeters')) || 0;
-    totalTimeSec += lapSec;
-    totalDistM += lapDistM;
-
-    const tps = Array.from(lapEl.getElementsByTagName('Trackpoint'));
-    const lapHrs = [];
-    const lapWs = [];
-
-    tps.forEach((tp) => {
-      const latRaw = getTagText(tp, 'LatitudeDegrees').trim();
-      const lonRaw = getTagText(tp, 'LongitudeDegrees').trim();
-      const lat = latRaw === '' ? null : Number(latRaw);
-      const lon = lonRaw === '' ? null : Number(lonRaw);
-      const hr = Number(getTagText(tp, 'HeartRateBpm')) || null;
-      const watts = Number(getTagText(tp, 'Watts')) || null;
-      const spd = Number(getTagText(tp, 'Speed')) || null;
-      const alt = Number(getTagText(tp, 'AltitudeMeters'));
-      const distM = Number(getTagText(tp, 'DistanceMeters'));
-      if (Number.isFinite(alt)) altitudes.push(alt);
-      if (hr && hr > 30) {
-        lapHrs.push(hr);
-        if (maxHrAll == null || hr > maxHrAll) maxHrAll = hr;
-      }
-      if (watts && watts > 0) lapWs.push(watts);
-      points.push({
-        lat: isValidLatLng(lat, lon) ? lat : null,
-        lon: isValidLatLng(lat, lon) ? lon : null,
-        distKm: Number.isFinite(distM) ? Number((distM / 1000).toFixed(3)) : null,
-        hr: hr && hr > 30 ? hr : null,
-        watts: watts && watts > 0 ? watts : null,
-        paceSecKm: spd && spd > 0.4 ? Math.min(1800, Math.round(1000 / spd)) : null,
-        alt: Number.isFinite(alt) ? Number(alt.toFixed(1)) : null,
-      });
-    });
-
-    const lapAvgHr = lapHrs.length ? Math.round(lapHrs.reduce((a, b) => a + b, 0) / lapHrs.length) : null;
-    const lapMaxHr = lapHrs.length ? Math.max(...lapHrs) : null;
-    const lapAvgW = lapWs.length ? Math.round(lapWs.reduce((a, b) => a + b, 0) / lapWs.length) : null;
-    const paceSecKm = lapDistM > 0 && lapSec > 0 ? lapSec / (lapDistM / 1000) : null;
-    const paceLabel = paceSecKm ? formatPaceSec(paceSecKm) : '-';
-    const label = `L${idx + 1}:${(lapDistM / 1000).toFixed(2)}km/${formatDuration(lapSec)}(${paceLabel}${lapAvgHr ? `,HR${lapAvgHr}` : ''}${lapMaxHr ? `/max${lapMaxHr}` : ''}${lapAvgW ? `,${lapAvgW}W` : ''})`;
-    return { idx, lapSec, lapDistM, lapAvgHr, lapMaxHr, lapAvgW, paceSecKm, label };
-  });
-
+function buildSummaryAndLines({ fileName, sport, totalDistM, totalTimeSec, altitudes, points, lapMeta }) {
   const elevStats = computeRawElevGain(altitudes, 120);
   const totalElevGainM = elevStats.gainM;
 
@@ -204,7 +152,16 @@ function parseTcxFull(rawText, fileName) {
 
   const workAvgW = avgOf(workLaps, (l) => l.lapAvgW);
   const restAvgW = avgOf(restLaps, (l) => l.lapAvgW);
-  const workMaxHr = avgOf([workLaps.reduce((m, l) => (l.lapMaxHr != null && (m == null || l.lapMaxHr > m) ? l.lapMaxHr : m), null)], (v) => v);
+  const maxHrFromLaps = lapMeta.reduce((m, l) => (l.lapMaxHr != null && (m == null || l.lapMaxHr > m) ? l.lapMaxHr : m), null);
+  const hrs = points.map((p) => p.hr).filter(Boolean);
+  const maxHrFromPts = hrs.length ? Math.max(...hrs) : null;
+  const maxHrAll = maxHrFromLaps != null && maxHrFromPts != null
+    ? Math.max(maxHrFromLaps, maxHrFromPts)
+    : (maxHrFromLaps ?? maxHrFromPts);
+
+  const workMaxHr = workLaps.length
+    ? workLaps.reduce((m, l) => (l.lapMaxHr != null && (m == null || l.lapMaxHr > m) ? l.lapMaxHr : m), null)
+    : null;
 
   const sampleLaps = (arr, maxCount = 24) => {
     if (arr.length <= maxCount) return arr;
@@ -226,14 +183,13 @@ function parseTcxFull(rawText, fileName) {
     ? ` / 前後半W:${firstHalfW ?? '-'}→${secondHalfW ?? '-'}`
     : '';
 
-  const hrs = points.map((p) => p.hr).filter(Boolean);
   const ws = points.map((p) => p.watts).filter(Boolean);
   const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null;
   const avgW = ws.length ? Math.round(ws.reduce((a, b) => a + b, 0) / ws.length) : null;
   const distKm = Number((totalDistM / 1000).toFixed(2));
   const summary = {
     fileName,
-    sport: 'TCX',
+    sport,
     distKm,
     durationSec: Math.round(totalTimeSec),
     durationLabel: formatDuration(totalTimeSec),
@@ -259,7 +215,7 @@ function parseTcxFull(rawText, fileName) {
     : '';
 
   const compactText = [
-    `[TCX:${fileName}] ${distKm}km / ${summary.durationLabel} / D+${summary.elevGainM}m / HR:${avgHr || '-'} (max ${maxHrAll || '-'}) / W:${avgW || '-'}`,
+    `[${sport}:${fileName}] ${distKm}km / ${summary.durationLabel} / D+${summary.elevGainM}m / HR:${avgHr || '-'} (max ${maxHrAll || '-'}) / W:${avgW || '-'}`,
     statsLine,
     lapsLine,
   ].filter(Boolean).join('\n');
@@ -270,6 +226,67 @@ function parseTcxFull(rawText, fileName) {
     coords: downsample(points.filter((p) => isValidLatLng(p.lat, p.lon)).map((p) => [p.lat, p.lon]), 350),
     chartSeries: downsample(points, 220),
   };
+}
+
+function parseTcxFull(rawText, fileName) {
+  const doc = new DOMParser().parseFromString(rawText, 'application/xml');
+  const lapEls = Array.from(doc.getElementsByTagName('Lap'));
+  const points = [];
+  const altitudes = [];
+  let totalTimeSec = 0, totalDistM = 0;
+
+  const lapMeta = lapEls.map((lapEl, idx) => {
+    const lapSec = Number(getTagText(lapEl, 'TotalTimeSeconds')) || 0;
+    const lapDistM = Number(getTagText(lapEl, 'DistanceMeters')) || 0;
+    totalTimeSec += lapSec;
+    totalDistM += lapDistM;
+
+    const tps = Array.from(lapEl.getElementsByTagName('Trackpoint'));
+    const lapHrs = [];
+    const lapWs = [];
+
+    tps.forEach((tp) => {
+      const latRaw = getTagText(tp, 'LatitudeDegrees').trim();
+      const lonRaw = getTagText(tp, 'LongitudeDegrees').trim();
+      const lat = latRaw === '' ? null : Number(latRaw);
+      const lon = lonRaw === '' ? null : Number(lonRaw);
+      const hr = Number(getTagText(tp, 'HeartRateBpm')) || null;
+      const watts = Number(getTagText(tp, 'Watts')) || null;
+      const spd = Number(getTagText(tp, 'Speed')) || null;
+      const alt = Number(getTagText(tp, 'AltitudeMeters'));
+      const distM = Number(getTagText(tp, 'DistanceMeters'));
+      if (Number.isFinite(alt)) altitudes.push(alt);
+      if (hr && hr > 30) lapHrs.push(hr);
+      if (watts && watts > 0) lapWs.push(watts);
+      points.push({
+        lat: isValidLatLng(lat, lon) ? lat : null,
+        lon: isValidLatLng(lat, lon) ? lon : null,
+        distKm: Number.isFinite(distM) ? Number((distM / 1000).toFixed(3)) : null,
+        hr: hr && hr > 30 ? hr : null,
+        watts: watts && watts > 0 ? watts : null,
+        paceSecKm: spd && spd > 0.4 ? Math.min(1800, Math.round(1000 / spd)) : null,
+        alt: Number.isFinite(alt) ? Number(alt.toFixed(1)) : null,
+      });
+    });
+
+    const lapAvgHr = lapHrs.length ? Math.round(lapHrs.reduce((a, b) => a + b, 0) / lapHrs.length) : null;
+    const lapMaxHr = lapHrs.length ? Math.max(...lapHrs) : null;
+    const lapAvgW = lapWs.length ? Math.round(lapWs.reduce((a, b) => a + b, 0) / lapWs.length) : null;
+    const paceSecKm = lapDistM > 0 && lapSec > 0 ? lapSec / (lapDistM / 1000) : null;
+    const paceLabel = paceSecKm ? formatPaceSec(paceSecKm) : '-';
+    const label = `L${idx + 1}:${(lapDistM / 1000).toFixed(2)}km/${formatDuration(lapSec)}(${paceLabel}${lapAvgHr ? `,HR${lapAvgHr}` : ''}${lapMaxHr ? `/max${lapMaxHr}` : ''}${lapAvgW ? `,${lapAvgW}W` : ''})`;
+    return { idx, lapSec, lapDistM, lapAvgHr, lapMaxHr, lapAvgW, paceSecKm, label };
+  });
+
+  return buildSummaryAndLines({
+    fileName,
+    sport: 'TCX',
+    totalDistM,
+    totalTimeSec,
+    altitudes,
+    points,
+    lapMeta,
+  });
 }
 
 function parseGpxFull(rawText, fileName) {
@@ -286,53 +303,121 @@ function parseGpxFull(rawText, fileName) {
     const hr = Number(getTagText(pt, 'hr')) || null;
     if (Number.isFinite(alt)) altitudes.push(alt);
     if (prevLat != null && prevLon != null && isValidLatLng(lat, lon)) {
-      const seg = haversineM(prevLat, prevLon, lat, lon); totalDistM += seg;
-      points.push({ lat, lon, distKm: Number((totalDistM / 1000).toFixed(3)), hr: hr && hr > 30 ? hr : null, watts: null, paceSecKm: prevMs && ms && ms > prevMs ? Math.min(1800, Math.round(1000 / (seg / ((ms - prevMs) / 1000)))) : null, alt: Number.isFinite(alt) ? Number(alt.toFixed(1)) : null });
+      const seg = haversineM(prevLat, prevLon, lat, lon);
+      totalDistM += seg;
+      points.push({
+        lat,
+        lon,
+        distKm: Number((totalDistM / 1000).toFixed(3)),
+        hr: hr && hr > 30 ? hr : null,
+        watts: null,
+        paceSecKm: prevMs && ms && ms > prevMs ? Math.min(1800, Math.round(1000 / (seg / ((ms - prevMs) / 1000)))) : null,
+        alt: Number.isFinite(alt) ? Number(alt.toFixed(1)) : null,
+      });
     }
-    if (ms && !t0) t0 = ms; if (ms) t1 = ms;
+    if (ms && !t0) t0 = ms;
+    if (ms) t1 = ms;
     if (isValidLatLng(lat, lon)) { prevLat = lat; prevLon = lon; }
     if (ms) prevMs = ms;
   });
-  const elevStats = computeRawElevGain(altitudes, 120);
-  const dur = t0 && t1 ? Math.max(0, (t1 - t0) / 1000) : 0, distKm = Number((totalDistM / 1000).toFixed(2));
-  const hrs = points.map((p) => p.hr).filter(Boolean);
-  const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null;
-  const summary = { fileName, sport: 'GPX', distKm, durationSec: Math.round(dur), durationLabel: formatDuration(dur), elevGainM: elevStats.gainM, avgPace: formatPaceSec(distKm > 0 ? dur / distKm : 0), avgHr };
-  return {
-    summary,
-    compactText: `[GPX:${fileName}] ${distKm}km / ${summary.durationLabel} / D+${summary.elevGainM}m / HR:${avgHr || '-'}`,
-    coords: downsample(points.filter((p) => isValidLatLng(p.lat, p.lon)).map((p) => [p.lat, p.lon]), 350),
-    chartSeries: downsample(points, 220),
-  };
+  const dur = t0 && t1 ? Math.max(0, (t1 - t0) / 1000) : 0;
+  return buildSummaryAndLines({
+    fileName,
+    sport: 'GPX',
+    totalDistM,
+    totalTimeSec: dur,
+    altitudes,
+    points,
+    lapMeta: [],
+  });
 }
 
-function parseCsvFull(rawText, fileName) {
-  const lines = rawText.split(/\r?\n/).filter((l) => l.trim());
-  const headers = (lines[0] || '').split(',').map((h) => h.trim().toLowerCase());
-  const find = (ks) => headers.findIndex((h) => ks.some((k) => h.includes(k)));
-  const latI = find(['lat']), lonI = find(['lon', 'lng']), distI = find(['dist']), hrI = find(['hr', 'bpm']), wI = find(['watt', 'power']), altI = find(['alt', 'elev']);
-  const points = lines.slice(1).map((line) => {
-    const c = line.split(',');
-    const d = distI >= 0 ? Number(c[distI]) : null;
-    const latVal = latI >= 0 && c[latI]?.trim() !== '' ? Number(c[latI]) : null;
-    const lonVal = lonI >= 0 && c[lonI]?.trim() !== '' ? Number(c[lonI]) : null;
-    const valid = isValidLatLng(latVal, lonVal);
-    return {
-      lat: valid ? latVal : null,
-      lon: valid ? lonVal : null,
-      distKm: d != null && Number.isFinite(d) ? (d > 200 ? d / 1000 : d) : null,
-      hr: hrI >= 0 ? Number(c[hrI]) || null : null,
-      watts: wI >= 0 ? Number(c[wI]) || null : null,
-      alt: altI >= 0 ? Number(c[altI]) || null : null,
-    };
+function parseFitFull(arrayBuffer, fileName) {
+  return new Promise((resolve, reject) => {
+    const parser = new FitParser({
+      force: true,
+      speedUnit: 'm/s',
+      lengthUnit: 'm',
+      elapsedRecordField: true,
+      mode: 'both',
+    });
+
+    parser.parse(arrayBuffer, (error, data) => {
+      if (error || !data) {
+        reject(new Error(error?.message || 'FITファイルの解析に失敗しました。'));
+        return;
+      }
+
+      const records = Array.isArray(data.records) ? data.records : [];
+      const sessions = Array.isArray(data.sessions) ? data.sessions : [];
+      const laps = Array.isArray(data.laps) ? data.laps : [];
+      const session = sessions[0] || {};
+
+      const points = [];
+      const altitudes = [];
+      let fallbackDistM = 0;
+      let prevLat = null, prevLon = null;
+
+      records.forEach((rec) => {
+        const lat = typeof rec.position_lat === 'number' ? rec.position_lat : null;
+        const lon = typeof rec.position_long === 'number' ? rec.position_long : null;
+        const valid = isValidLatLng(lat, lon);
+        if (valid && prevLat != null && prevLon != null) {
+          fallbackDistM += haversineM(prevLat, prevLon, lat, lon);
+        }
+        if (valid) { prevLat = lat; prevLon = lon; }
+
+        const alt = typeof rec.enhanced_altitude === 'number'
+          ? rec.enhanced_altitude
+          : (typeof rec.altitude === 'number' ? rec.altitude : null);
+        if (alt != null && Number.isFinite(alt)) altitudes.push(alt);
+
+        const distM = typeof rec.distance === 'number' && Number.isFinite(rec.distance) ? rec.distance : fallbackDistM;
+        const spd = typeof rec.enhanced_speed === 'number' ? rec.enhanced_speed : (typeof rec.speed === 'number' ? rec.speed : null);
+        const hr = typeof rec.heart_rate === 'number' && rec.heart_rate > 30 ? rec.heart_rate : null;
+        const watts = typeof rec.power === 'number' && rec.power > 0 ? rec.power : null;
+
+        points.push({
+          lat: valid ? lat : null,
+          lon: valid ? lon : null,
+          distKm: Number((distM / 1000).toFixed(3)),
+          hr,
+          watts,
+          paceSecKm: spd && spd > 0.4 ? Math.min(1800, Math.round(1000 / spd)) : null,
+          alt: alt != null && Number.isFinite(alt) ? Number(alt.toFixed(1)) : null,
+        });
+      });
+
+      const lapMeta = laps.map((lap, idx) => {
+        const lapSec = Number(lap.total_timer_time || lap.total_elapsed_time || 0);
+        const lapDistM = Number(lap.total_distance || 0);
+        const lapAvgHr = typeof lap.avg_heart_rate === 'number' && lap.avg_heart_rate > 30 ? Math.round(lap.avg_heart_rate) : null;
+        const lapMaxHr = typeof lap.max_heart_rate === 'number' && lap.max_heart_rate > 30 ? Math.round(lap.max_heart_rate) : null;
+        const lapAvgW = typeof lap.avg_power === 'number' && lap.avg_power > 0 ? Math.round(lap.avg_power) : null;
+        const paceSecKm = lapDistM > 0 && lapSec > 0 ? lapSec / (lapDistM / 1000) : null;
+        const paceLabel = paceSecKm ? formatPaceSec(paceSecKm) : '-';
+        const label = `L${idx + 1}:${(lapDistM / 1000).toFixed(2)}km/${formatDuration(lapSec)}(${paceLabel}${lapAvgHr ? `,HR${lapAvgHr}` : ''}${lapMaxHr ? `/max${lapMaxHr}` : ''}${lapAvgW ? `,${lapAvgW}W` : ''})`;
+        return { idx, lapSec, lapDistM, lapAvgHr, lapMaxHr, lapAvgW, paceSecKm, label };
+      });
+
+      const totalDistM = typeof session.total_distance === 'number' && session.total_distance > 0
+        ? session.total_distance
+        : fallbackDistM;
+      const totalTimeSec = typeof session.total_timer_time === 'number' && session.total_timer_time > 0
+        ? session.total_timer_time
+        : (typeof session.total_elapsed_time === 'number' ? session.total_elapsed_time : 0);
+
+      resolve(buildSummaryAndLines({
+        fileName,
+        sport: 'FIT',
+        totalDistM,
+        totalTimeSec,
+        altitudes,
+        points,
+        lapMeta,
+      }));
+    });
   });
-  const distKm = Number(points.reduce((m, p) => (p.distKm > m ? p.distKm : m), 0).toFixed(2));
-  return {
-    summary: { fileName, sport: 'CSV', distKm },
-    compactText: `[CSV:${fileName}] ${distKm}km`,
-    coords: downsample(points.filter((p) => isValidLatLng(p.lat, p.lon)).map((p) => [p.lat, p.lon]), 350),
-    chartSeries: downsample(points, 220),
-  };
 }
 
 class MapErrorBoundary extends React.Component {
@@ -751,6 +836,7 @@ export default function Home() {
   const [raceContext, setRaceContext] = useState('');
   const [attachedLogs, setAttachedLogs] = useState([]);
   const [selectedLogId, setSelectedLogId] = useState('');
+  const [logError, setLogError] = useState('');
   const [copiedId, setCopiedId] = useState('');
   const [loading, setLoading] = useState(false);
   const [reports, setReports] = useState([WELCOME_REPORT]);
@@ -860,12 +946,40 @@ export default function Home() {
   const handleFileAttach = async (e) => {
     const files = Array.from(e.target.files || []);
     const parsed = [];
+    const errors = [];
+
     for (const file of files) {
-      const raw = await file.text(), lower = file.name.toLowerCase(), id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      const res = lower.endsWith('.tcx') ? parseTcxFull(raw, file.name) : lower.endsWith('.gpx') ? parseGpxFull(raw, file.name) : parseCsvFull(raw, file.name);
-      parsed.push({ id, fileName: file.name, ...res });
+      const lower = file.name.toLowerCase();
+      const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      try {
+        if (lower.endsWith('.fit')) {
+          const buf = await file.arrayBuffer();
+          const res = await parseFitFull(buf, file.name);
+          parsed.push({ id, fileName: file.name, ...res });
+        } else if (lower.endsWith('.tcx')) {
+          const raw = await file.text();
+          const res = parseTcxFull(raw, file.name);
+          parsed.push({ id, fileName: file.name, ...res });
+        } else if (lower.endsWith('.gpx')) {
+          const raw = await file.text();
+          const res = parseGpxFull(raw, file.name);
+          parsed.push({ id, fileName: file.name, ...res });
+        } else {
+          errors.push(`${file.name}: 対応外形式です（.fit / .tcx / .gpx のみ対応）`);
+        }
+      } catch (err) {
+        errors.push(`${file.name}: ${err?.message || '読み込み失敗'}`);
+      }
     }
-    setAttachedLogs((prev) => { const next = [...prev, ...parsed].slice(0, 6); if (next.length) setSelectedLogId(next[next.length - 1].id); return next; });
+
+    setLogError(errors.join(' / '));
+    if (parsed.length) {
+      setAttachedLogs((prev) => {
+        const next = [...prev, ...parsed].slice(0, 6);
+        setSelectedLogId(next[next.length - 1].id);
+        return next;
+      });
+    }
     e.target.value = '';
   };
 
@@ -978,7 +1092,7 @@ export default function Home() {
       const metaParts = [
         new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }),
         data.modelUsed ? data.modelUsed : '',
-        data.webSearchUsed ? 'WEB検索あり' : '',
+        data.rssSearchUsed ? `RSS参考${data.rssSite ? `(${data.rssSite})` : ''}` : '',
       ].filter(Boolean);
       const item = { id: String(Date.now()), tab: activeTab, title: 'Coach Briefing', meta: metaParts.join(' · '), query: trimmed, text: data.error ? `エラー: ${data.error}` : data.reply, isError: Boolean(data.error) };
       const next = [item, ...reports].slice(0, 30);
@@ -1098,7 +1212,12 @@ export default function Home() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {activeTab === 'log' && (
               <div style={{ padding: 14, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <input type="file" accept=".tcx,.gpx,.csv,.txt" multiple onChange={handleFileAttach} />
+                <input type="file" accept=".fit,.tcx,.gpx" multiple onChange={handleFileAttach} />
+                {logError && (
+                  <div style={{ padding: '8px 10px', borderRadius: 8, border: `1px solid ${t.errorBorder}`, background: t.errorBg, color: t.errorText, fontSize: 12 }}>
+                    {logError}
+                  </div>
+                )}
                 {activeLog && (
                   <>
                     <MapErrorBoundary resetKey={activeLog.id} theme={t}>
@@ -1138,7 +1257,7 @@ export default function Home() {
                 </div>
                 {selectedActivityDetail?.isLongRun && (
                   <div style={{ fontSize: 11, color: t.accent, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span>30km超のロング走です。TCX/GPXの完全な生データ検証は「ログ解析」タブをご利用ください。</span>
+                    <span>30km超のロング走です。FIT/TCX/GPXの完全な生データ検証は「ログ解析」タブをご利用ください。</span>
                     <button type="button" onClick={() => setActiveTab('log')} style={{ padding: '3px 9px', borderRadius: 6, border: `1px solid ${t.accent}`, background: 'transparent', color: t.accent, fontSize: 11, cursor: 'pointer' }}>ログ解析へ</button>
                   </div>
                 )}
