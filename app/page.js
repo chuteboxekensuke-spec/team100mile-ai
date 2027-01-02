@@ -439,7 +439,7 @@ class MapErrorBoundary extends React.Component {
       return (
         <div style={{ padding: 14, borderRadius: 12, border: `1px solid ${this.props.theme.errorBorder}`, background: this.props.theme.errorBg, color: this.props.theme.errorText, fontSize: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <span>地図の読み込みエラー: {this.state.message}</span>
-          <button type="button" onClick={() => this.setState({ hasError: false, message: '' })} style={{ padding: '4px 10px', borderRadius: 8, border: `1px solid ${this.props.theme.border}`, background: this.props.theme.card, color: this.props.theme.text, cursor: 'pointer', fontSize: 11 }}>再試行</button>
+          <button type="button" onClick={() => this.setState({ hasError: false, message: '' })} style={{ padding: '4px 10px', borderRadius: 8, border: `1px solid ${this.props.theme.border}`, background: this.props.theme.card, color: this.props.theme.text, cursor: 'pointer', fontSize: 12 }}>再試行</button>
         </div>
       );
     }
@@ -579,13 +579,13 @@ function ActivityMetricsChart({ logs, activeLogId, onSelectLog, onRemoveLog, the
           const isAct = log.id === activeLogId;
           const color = OVERLAY_COLORS[idx % OVERLAY_COLORS.length];
           return (
-            <div key={log.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 8px', borderRadius: 999, border: `1px solid ${isAct ? color : theme.border}`, background: isAct ? theme.card : 'transparent', fontSize: 11 }}>
+            <div key={log.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 8px', borderRadius: 999, border: `1px solid ${isAct ? color : theme.border}`, background: isAct ? theme.card : 'transparent', fontSize: 12 }}>
               <span style={{ width: 8, height: 8, borderRadius: '50%', background: color }} />
-              <button type="button" onClick={() => onSelectLog?.(log.id)} style={{ border: 'none', background: 'none', color: theme.text, fontWeight: isAct ? 700 : 500, cursor: 'pointer', padding: 0, fontSize: 11 }}>
+              <button type="button" onClick={() => onSelectLog?.(log.id)} style={{ border: 'none', background: 'none', color: theme.text, fontWeight: isAct ? 700 : 500, cursor: 'pointer', padding: 0, fontSize: 12 }}>
                 {log.fileName} ({log.summary?.distKm ?? '-'}km)
               </button>
               {onRemoveLog && (
-                <button type="button" onClick={() => onRemoveLog(log.id)} title="削除" style={{ border: 'none', background: 'none', color: theme.muted, cursor: 'pointer', padding: 0, fontSize: 11 }}>×</button>
+                <button type="button" onClick={() => onRemoveLog(log.id)} title="削除" style={{ border: 'none', background: 'none', color: theme.muted, cursor: 'pointer', padding: 0, fontSize: 12 }}>×</button>
               )}
             </div>
           );
@@ -593,7 +593,7 @@ function ActivityMetricsChart({ logs, activeLogId, onSelectLog, onRemoveLog, the
       </div>
 
       {activeLog?.summary && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontSize: 11, color: theme.muted }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontSize: 12, color: theme.muted }}>
           <span>選択中: <strong style={{ color: theme.text }}>{activeLog.fileName}</strong></span>
           <span>距離: <strong style={{ color: theme.text }}>{activeLog.summary.distKm ?? '-'} km</strong></span>
           <span>時間: <strong style={{ color: theme.text }}>{activeLog.summary.durationLabel ?? '-'}</strong></span>
@@ -605,14 +605,14 @@ function ActivityMetricsChart({ logs, activeLogId, onSelectLog, onRemoveLog, the
 
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <button type="button" onClick={() => setOverlayAll((v) => !v)} style={{ padding: '4px 10px', borderRadius: 8, border: `1px solid ${theme.border}`, background: theme.card, color: theme.text, fontSize: 11, cursor: 'pointer' }}>
+          <button type="button" onClick={() => setOverlayAll((v) => !v)} style={{ padding: '4px 10px', borderRadius: 8, border: `1px solid ${theme.border}`, background: theme.card, color: theme.text, fontSize: 12, cursor: 'pointer' }}>
             {overlayAll ? '重ね表示中' : '単体表示中'}
           </button>
-          <span style={{ fontSize: 11, color: theme.muted }}>縦軸: {meta.label} ({meta.unit})</span>
+          <span style={{ fontSize: 12, color: theme.muted }}>縦軸: {meta.label} ({meta.unit})</span>
         </div>
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
           {[['hr', '心拍'], ['pace', 'ペース'], ['power', 'パワー'], ['alt', '標高']].map(([k, l]) => (
-            <button key={k} type="button" onClick={() => setMetric(k)} style={{ padding: '4px 9px', borderRadius: 8, border: `1px solid ${metric === k ? theme.accent : theme.border}`, background: metric === k ? theme.accent : theme.card, color: metric === k ? theme.accentText : theme.text, fontSize: 11, cursor: 'pointer' }}>{l}</button>
+            <button key={k} type="button" onClick={() => setMetric(k)} style={{ padding: '4px 9px', borderRadius: 8, border: `1px solid ${metric === k ? theme.accent : theme.border}`, background: metric === k ? theme.accent : theme.card, color: metric === k ? theme.accentText : theme.text, fontSize: 12, cursor: 'pointer' }}>{l}</button>
           ))}
         </div>
       </div>
@@ -676,8 +676,8 @@ function renderFormattedText(text, theme) {
     const trimmed = line.trim();
     if (!trimmed) return <div key={idx} style={{ height: 8 }} />;
     if (trimmed === '---') return <hr key={idx} style={{ border: 'none', borderTop: `1px solid ${theme.border}`, margin: '12px 0' }} />;
-    if (trimmed.startsWith('### ')) return <h3 key={idx} style={{ fontSize: 15, fontWeight: 700, color: theme.accent, margin: '12px 0 6px' }}>{formatInline(trimmed.slice(4))}</h3>;
-    if (trimmed.startsWith('## ')) return <h2 key={idx} style={{ fontSize: 16, fontWeight: 700, color: theme.text, margin: '14px 0 6px' }}>{formatInline(trimmed.slice(3))}</h2>;
+    if (trimmed.startsWith('### ')) return <h3 key={idx} style={{ fontSize: 16, fontWeight: 700, color: theme.accent, margin: '12px 0 6px' }}>{formatInline(trimmed.slice(4))}</h3>;
+    if (trimmed.startsWith('## ')) return <h2 key={idx} style={{ fontSize: 17, fontWeight: 700, color: theme.text, margin: '14px 0 6px' }}>{formatInline(trimmed.slice(3))}</h2>;
     if (trimmed.startsWith('* ') || trimmed.startsWith('- ')) {
       return <div key={idx} style={{ display: 'flex', gap: 8, marginLeft: 4, marginBottom: 4 }}><span style={{ color: theme.accent }}>•</span><span>{formatInline(trimmed.slice(2))}</span></div>;
     }
@@ -709,9 +709,9 @@ function PeriodStatsPanel({ stats, theme }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginBottom: 10 }}>
         {[['今週', stats.thisWeek], ['今月', stats.thisMonth]].map(([label, s]) => (
           <div key={label} style={{ padding: 10, borderRadius: 12, border: `1px solid ${theme.border}`, background: theme.subBg, minWidth: 0 }}>
-            <div style={{ fontSize: 10, color: theme.muted }}>{label}</div>
+            <div style={{ fontSize: 11, color: theme.muted }}>{label}</div>
             <div style={{ fontSize: 16, fontWeight: 800, color: theme.accent }}>{s?.distKm ?? 0} km</div>
-            <div style={{ fontSize: 11, color: theme.text }}>D+{s?.elevM ?? 0}m / Load {s?.load ?? 0}</div>
+            <div style={{ fontSize: 12, color: theme.text }}>D+{s?.elevM ?? 0}m / Load {s?.load ?? 0}</div>
           </div>
         ))}
       </div>
@@ -719,17 +719,17 @@ function PeriodStatsPanel({ stats, theme }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 6, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: 4 }}>
           {[['weekly', '週別'], ['monthly', '月別']].map(([id, l]) => (
-            <button key={id} type="button" onClick={() => { setGranularity(id); setHoveredKey(''); }} style={{ padding: '3px 8px', borderRadius: 6, border: `1px solid ${granularity === id ? theme.accent : theme.border}`, background: granularity === id ? theme.accent : theme.subBg, color: granularity === id ? theme.accentText : theme.text, fontSize: 11, cursor: 'pointer' }}>{l}</button>
+            <button key={id} type="button" onClick={() => { setGranularity(id); setHoveredKey(''); }} style={{ padding: '4px 9px', borderRadius: 6, border: `1px solid ${granularity === id ? theme.accent : theme.border}`, background: granularity === id ? theme.accent : theme.subBg, color: granularity === id ? theme.accentText : theme.text, fontSize: 12, cursor: 'pointer' }}>{l}</button>
           ))}
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
           {[['distKm', '距離'], ['elevM', '標高'], ['load', 'Load']].map(([k, l]) => (
-            <button key={k} type="button" onClick={() => setBarKey(k)} style={{ padding: '2px 7px', borderRadius: 6, border: `1px solid ${barKey === k ? theme.accent : theme.border}`, background: barKey === k ? theme.accent : theme.subBg, color: barKey === k ? theme.accentText : theme.muted, fontSize: 10, cursor: 'pointer' }}>{l}</button>
+            <button key={k} type="button" onClick={() => setBarKey(k)} style={{ padding: '3px 8px', borderRadius: 6, border: `1px solid ${barKey === k ? theme.accent : theme.border}`, background: barKey === k ? theme.accent : theme.subBg, color: barKey === k ? theme.accentText : theme.muted, fontSize: 12, cursor: 'pointer' }}>{l}</button>
           ))}
         </div>
       </div>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: theme.muted, marginBottom: 4 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: theme.muted, marginBottom: 4 }}>
         <span>縦軸: {barKey === 'distKm' ? '距離(km)' : barKey === 'elevM' ? '標高(m)' : 'Load'}</span>
         <span>Max: {formatBarValue(maxVal)}{unitLabel}</span>
       </div>
@@ -743,11 +743,11 @@ function PeriodStatsPanel({ stats, theme }) {
             const isSelected = activeItem && (activeItem.month || activeItem.week) === key;
             return (
               <div key={key} onMouseEnter={() => setHoveredKey(key)} onClick={() => setHoveredKey(key)} style={{ flex: 1, minWidth: 40, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, cursor: 'pointer' }}>
-                <div style={{ fontSize: 9, fontWeight: 700, color: isSelected ? theme.accent : theme.text, whiteSpace: 'nowrap' }}>{formatBarValue(v)}{unitLabel}</div>
+                <div style={{ fontSize: 10, fontWeight: 700, color: isSelected ? theme.accent : theme.text, whiteSpace: 'nowrap' }}>{formatBarValue(v)}{unitLabel}</div>
                 <div style={{ width: '100%', height: 64, display: 'flex', alignItems: 'flex-end' }}>
                   <div style={{ width: '100%', height: `${pct}%`, background: isSelected ? theme.accent : theme.ctl, opacity: isSelected ? 1 : 0.82, borderRadius: '4px 4px 0 0' }} />
                 </div>
-                <div style={{ fontSize: 9, color: isSelected ? theme.text : theme.muted, whiteSpace: 'nowrap' }}>{key}</div>
+                <div style={{ fontSize: 10, color: isSelected ? theme.text : theme.muted, whiteSpace: 'nowrap' }}>{key}</div>
               </div>
             );
           })}
@@ -755,7 +755,7 @@ function PeriodStatsPanel({ stats, theme }) {
       </div>
 
       {activeItem && (
-        <div style={{ marginTop: 8, padding: '7px 10px', borderRadius: 10, border: `1px solid ${theme.border}`, background: theme.subBg, fontSize: 11, color: theme.text, display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ marginTop: 8, padding: '7px 10px', borderRadius: 10, border: `1px solid ${theme.border}`, background: theme.subBg, fontSize: 12, color: theme.text, display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
           <strong>{activeItem.month || activeItem.week}</strong>
           <span>{activeItem.distKm} km / D+{activeItem.elevM}m / Load {activeItem.load}{typeof activeItem.count === 'number' ? ` (${activeItem.count}本)` : ''}</span>
         </div>
@@ -777,12 +777,12 @@ function LoadChart({ series, theme, isSample }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginBottom: 10 }}>
         {[['CTL', latest.ctl, theme.ctl], ['ATL', latest.atl, theme.atl], ['TSB', latest.tsb, theme.tsb]].map(([l, v, c]) => (
           <div key={l} style={{ padding: 10, borderRadius: 12, border: `1px solid ${theme.border}`, background: theme.subBg, minWidth: 0 }}>
-            <div style={{ fontSize: 10, color: theme.muted }}>{l}</div>
+            <div style={{ fontSize: 11, color: theme.muted }}>{l}</div>
             <div style={{ fontSize: 20, fontWeight: 800, color: c }}>{v}</div>
           </div>
         ))}
       </div>
-      <div style={{ display: 'flex', gap: 12, fontSize: 10, color: theme.muted, marginBottom: 4, flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', gap: 12, fontSize: 11, color: theme.muted, marginBottom: 4, flexWrap: 'wrap' }}>
         <span style={{ color: theme.ctl }}>● CTL(フィットネス)</span>
         <span style={{ color: theme.atl }}>● ATL(疲労)</span>
         <span style={{ color: theme.tsb }}>● TSB(フォーム)</span>
@@ -806,7 +806,48 @@ function LoadChart({ series, theme, isSample }) {
           return <text key={d.day || i} x={px} y={bottom + 15} textAnchor="middle" fontSize="9" fill={theme.muted}>{d.day}</text>;
         })}
       </svg>
-      <div style={{ marginTop: 6, fontSize: 11, color: theme.muted, textAlign: 'right' }}>{isSample ? '※サンプル表示' : '※Intervals.icu 連携中'}</div>
+      <div style={{ marginTop: 6, fontSize: 12, color: theme.muted, textAlign: 'right' }}>{isSample ? '※サンプル表示' : '※Intervals.icu 連携中'}</div>
+    </div>
+  );
+}
+
+function BrandBadge({ size = 40, borderRadius = 12 }) {
+  const [imgOk, setImgOk] = useState(true);
+  if (imgOk) {
+    return (
+      <img
+        src="/apple-touch-icon.png"
+        alt="Team100mile"
+        onError={() => setImgOk(false)}
+        style={{
+          width: size,
+          height: size,
+          borderRadius,
+          objectFit: 'cover',
+          flexShrink: 0,
+          display: 'block',
+        }}
+      />
+    );
+  }
+  return (
+    <div
+      style={{
+        minWidth: size + 12,
+        height: size,
+        padding: '0 10px',
+        borderRadius,
+        background: 'linear-gradient(135deg,#0d9488,#06b6d4)',
+        color: '#fff',
+        fontWeight: 800,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        fontSize: 12,
+        flexShrink: 0,
+      }}
+    >
+      T100M
     </div>
   );
 }
@@ -1124,24 +1165,24 @@ export default function Home() {
     } finally { setLoading(false); }
   };
 
-  if (authChecking) return <div style={{ minHeight: '100vh', background: t.bg, color: t.muted, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>読み込み中...</div>;
+  if (authChecking) return <div style={{ minHeight: '100vh', background: t.bg, color: t.muted, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16 }}>読み込み中...</div>;
   if (supabase && !session) {
     return (
       <div style={{ minHeight: '100vh', background: t.bg, color: t.text, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, overflowX: 'clip' }}>
         <form onSubmit={handleAuthSubmit} style={{ width: '100%', maxWidth: 400, padding: 24, borderRadius: 16, background: t.card, color: t.text, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
-            <div style={{ minWidth: 50, height: 36, padding: '0 10px', borderRadius: 10, background: 'linear-gradient(135deg,#0d9488,#06b6d4)', color: '#fff', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12 }}>T100M</div>
+            <BrandBadge size={42} borderRadius={10} />
             <div>
               <div style={{ fontWeight: 700, fontSize: 16, color: t.text }}>Team100mile</div>
-              <div style={{ fontSize: 11, color: t.muted }}>メンバー限定ログイン</div>
+              <div style={{ fontSize: 12, color: t.muted }}>メンバー限定ログイン</div>
             </div>
           </div>
-          <input type="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="メールアドレス" required style={{ padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
-          <input type="password" value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="パスワード（6文字以上）" required style={{ padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+          <input type="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="メールアドレス" required style={{ padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 16 }} />
+          <input type="password" value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="パスワード（6文字以上）" required style={{ padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 16 }} />
           {authError && <div style={{ color: t.errorText, background: t.errorBg, border: `1px solid ${t.errorBorder}`, padding: '8px 10px', borderRadius: 8, fontSize: 12 }}>{authError}</div>}
           {authMessage && <div style={{ color: t.badgeOkText, background: t.badgeOkBg, border: `1px solid ${t.badgeOkBorder}`, padding: '8px 10px', borderRadius: 8, fontSize: 12 }}>{authMessage}</div>}
-          <button type="submit" disabled={authLoading} style={{ padding: 12, background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>{authLoading ? '処理中...' : authMode === 'login' ? 'ログイン' : '新規登録'}</button>
-          <button type="button" onClick={() => { setAuthMode((m) => (m === 'login' ? 'signup' : 'login')); setAuthError(''); setAuthMessage(''); }} style={{ background: 'none', border: 'none', color: t.accent, cursor: 'pointer', fontSize: 12 }}>{authMode === 'login' ? '初回利用の方（新規登録）はこちら' : 'すでにアカウントをお持ちの方（ログイン）'}</button>
+          <button type="submit" disabled={authLoading} style={{ padding: 12, background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer', fontSize: 15 }}>{authLoading ? '処理中...' : authMode === 'login' ? 'ログイン' : '新規登録'}</button>
+          <button type="button" onClick={() => { setAuthMode((m) => (m === 'login' ? 'signup' : 'login')); setAuthError(''); setAuthMessage(''); }} style={{ background: 'none', border: 'none', color: t.accent, cursor: 'pointer', fontSize: 13 }}>{authMode === 'login' ? '初回利用の方（新規登録）はこちら' : 'すでにアカウントをお持ちの方（ログイン）'}</button>
         </form>
       </div>
     );
@@ -1150,59 +1191,97 @@ export default function Home() {
   const isIntervalsLinked = Boolean(intervalsAthleteId.trim() && intervalsApiKey.trim());
   const activeLog = attachedLogs.find((x) => x.id === selectedLogId) || attachedLogs[0] || null;
 
+  const filteredReports = reports.filter((r) => activeTab === 'coach' || r.tab === activeTab || r.id === 'welcome');
+  const latestReport = filteredReports[0] || null;
+  const pastReports = filteredReports.slice(1);
+
+  const renderReportCard = (r, isLatest = false) => (
+    <article
+      key={r.id}
+      style={{
+        padding: isLatest && isMobile ? 16 : 18,
+        borderRadius: 16,
+        background: r.isError ? t.errorBg : t.card,
+        border: `1px solid ${r.isError ? t.errorBorder : isLatest && isMobile ? t.accent : t.border}`,
+        boxShadow: t.shadow,
+        minWidth: 0,
+        overflowWrap: 'anywhere',
+      }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+        <div style={{ fontWeight: 700, color: r.isError ? t.errorText : t.accent, minWidth: 0, fontSize: 15 }}>
+          {r.title} <span style={{ fontSize: 12, color: t.muted, fontWeight: 400 }}>{r.meta}</span>
+        </div>
+        <button type="button" onClick={() => handleCopy(r.id, r.text)} style={{ padding: '4px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 12, cursor: 'pointer', flexShrink: 0 }}>
+          {copiedId === r.id ? 'コピー済' : 'コピー'}
+        </button>
+      </div>
+      {r.query && <div style={{ fontSize: 13, color: t.muted, marginBottom: 10, paddingBottom: 8, borderBottom: `1px solid ${t.border}` }}>Q: {r.query}</div>}
+      <div style={{ fontSize: 15, lineHeight: 1.75, color: r.isError ? t.errorText : t.text }}>{renderFormattedText(r.text, t)}</div>
+    </article>
+  );
+
+  const statsAside = (
+    <aside style={{ padding: 16, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, minWidth: 0 }}>
+      <div style={{ fontWeight: 700, marginBottom: 10, fontSize: 15 }}>Training Load</div>
+      <LoadChart series={loadSeries} theme={t} isSample={!loadSeries.length} />
+      <PeriodStatsPanel stats={periodStats} theme={t} />
+    </aside>
+  );
+
   return (
     <div style={{ minHeight: '100vh', background: t.bg, color: t.text, padding: '16px 12px', overflowX: 'clip' }}>
       <div style={{ maxWidth: 1080, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
         <header style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '14px 18px', borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: '1 1 240px' }}>
-            <div style={{ minWidth: 54, height: 38, padding: '0 10px', borderRadius: 12, background: 'linear-gradient(135deg,#0d9488,#06b6d4)', color: '#fff', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12 }}>T100M</div>
+            <BrandBadge size={42} borderRadius={12} />
             <div style={{ minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <strong style={{ fontSize: 16 }}>Team100mile</strong>
-                <span style={{ fontSize: 11, padding: '2px 10px', borderRadius: 999, background: isIntervalsLinked ? t.badgeOkBg : t.badgeOffBg, color: isIntervalsLinked ? t.badgeOkText : t.badgeOffText, border: `1px solid ${isIntervalsLinked ? t.badgeOkBorder : t.badgeOffBorder}` }}>
+                <span style={{ fontSize: 12, padding: '2px 10px', borderRadius: 999, background: isIntervalsLinked ? t.badgeOkBg : t.badgeOffBg, color: isIntervalsLinked ? t.badgeOkText : t.badgeOffText, border: `1px solid ${isIntervalsLinked ? t.badgeOkBorder : t.badgeOffBorder}` }}>
                   {isIntervalsLinked ? `Intervals: ${intervalsAthleteId.trim()}` : '未連携'}
                 </span>
               </div>
-              <div style={{ fontSize: 11, color: t.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{session?.user?.email || 'Private AI Coach'}</div>
+              <div style={{ fontSize: 12, color: t.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{session?.user?.email || 'Private AI Coach'}</div>
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', borderRadius: 10, border: `1px solid ${t.border}`, overflow: 'hidden' }}>
               {[['balanced', 'バランス'], ['strict', '厳格']].map(([id, label]) => (
-                <button key={id} type="button" onClick={() => setMode(id)} style={{ padding: '7px 10px', border: 'none', background: mode === id ? t.accent : t.subBg, color: mode === id ? t.accentText : t.text, fontSize: 12, fontWeight: mode === id ? 700 : 500, cursor: 'pointer' }}>{label}</button>
+                <button key={id} type="button" onClick={() => setMode(id)} style={{ padding: '7px 10px', border: 'none', background: mode === id ? t.accent : t.subBg, color: mode === id ? t.accentText : t.text, fontSize: 13, fontWeight: mode === id ? 700 : 500, cursor: 'pointer' }}>{label}</button>
               ))}
             </div>
-            <button type="button" onClick={() => setThemeMode((m) => (m === 'light' ? 'dark' : 'light'))} style={{ padding: '7px 11px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 12, cursor: 'pointer' }}>{themeMode === 'light' ? '🌙' : '☀️'}</button>
-            <button type="button" onClick={() => setShowSettings((v) => !v)} style={{ padding: '7px 13px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>{showSettings ? '閉じる' : '設定'}</button>
-            <button type="button" onClick={async () => { await supabase?.auth.signOut(); setSession(null); }} style={{ padding: '7px 11px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.subBg, color: t.muted, fontSize: 12, cursor: 'pointer' }}>ログアウト</button>
+            <button type="button" onClick={() => setThemeMode((m) => (m === 'light' ? 'dark' : 'light'))} style={{ padding: '7px 11px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 13, cursor: 'pointer' }}>{themeMode === 'light' ? '🌙' : '☀️'}</button>
+            <button type="button" onClick={() => setShowSettings((v) => !v)} style={{ padding: '7px 13px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>{showSettings ? '閉じる' : '設定'}</button>
+            <button type="button" onClick={async () => { await supabase?.auth.signOut(); setSession(null); }} style={{ padding: '7px 11px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.subBg, color: t.muted, fontSize: 13, cursor: 'pointer' }}>ログアウト</button>
           </div>
         </header>
 
         {showSettings && (
           <section style={{ padding: 16, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 12, color: t.muted }}>APIキー・連携設定</span>
+              <span style={{ fontSize: 13, color: t.muted }}>APIキー・連携設定</span>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button type="button" onClick={clearHistory} style={{ padding: '5px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg, color: t.muted, fontSize: 12, cursor: 'pointer' }}>履歴クリア</button>
                 <button type="button" onClick={clearIntervals} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid rgba(244,63,94,0.35)', background: 'rgba(244,63,94,0.08)', color: '#e11d48', fontSize: 12, cursor: 'pointer' }}>Intervalsクリア</button>
               </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 10 }}>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: t.muted }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: t.muted }}>
                 Gemini API Key（必須）
-                <input type="password" autoComplete="new-password" name="t100m_gemini_key" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="AIza..." style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+                <input type="password" autoComplete="new-password" name="t100m_gemini_key" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="AIza..." style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 16 }} />
               </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: t.muted }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: t.muted }}>
                 Intervals Athlete ID
-                <input type="text" autoComplete="off" name="t100m_athlete_id" value={intervalsAthleteId} onChange={(e) => setIntervalsAthleteId(e.target.value)} placeholder="例: i568972" style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+                <input type="text" autoComplete="off" name="t100m_athlete_id" value={intervalsAthleteId} onChange={(e) => setIntervalsAthleteId(e.target.value)} placeholder="例: i568972" style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 16 }} />
               </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: t.muted }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: t.muted }}>
                 Intervals API Key（任意）
-                <input type="password" autoComplete="new-password" name="t100m_intervals_key" value={intervalsApiKey} onChange={(e) => setIntervalsApiKey(e.target.value)} placeholder="API Key" style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
+                <input type="password" autoComplete="new-password" name="t100m_intervals_key" value={intervalsApiKey} onChange={(e) => setIntervalsApiKey(e.target.value)} placeholder="API Key" style={{ padding: '10px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 16 }} />
               </label>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button type="button" onClick={saveSettings} style={{ padding: '9px 18px', background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>保存</button>
+              <button type="button" onClick={saveSettings} style={{ padding: '9px 18px', background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer', fontSize: 14 }}>保存</button>
             </div>
           </section>
         )}
@@ -1213,7 +1292,7 @@ export default function Home() {
             return (
               <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} style={{ padding: '12px 14px', borderRadius: 14, border: `1px solid ${active ? t.accent : t.border}`, background: active ? t.accent : t.card, color: active ? t.accentText : t.text, textAlign: 'left', cursor: 'pointer', boxShadow: t.shadow, minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 14 }}>{tab.label}</div>
-                <div style={{ fontSize: 11, opacity: active ? 0.9 : 0.7, marginTop: 2 }}>{tab.desc}</div>
+                <div style={{ fontSize: 12, opacity: active ? 0.9 : 0.7, marginTop: 2 }}>{tab.desc}</div>
               </button>
             );
           })}
@@ -1223,7 +1302,7 @@ export default function Home() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
             {activeTab === 'log' && (
               <div style={{ padding: 14, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
-                <input type="file" accept=".fit,.tcx,.gpx" multiple onChange={handleFileAttach} style={{ maxWidth: '100%' }} />
+                <input type="file" accept=".fit,.tcx,.gpx" multiple onChange={handleFileAttach} style={{ maxWidth: '100%', fontSize: 14 }} />
                 {logError && (
                   <div style={{ padding: '8px 10px', borderRadius: 8, border: `1px solid ${t.errorBorder}`, background: t.errorBg, color: t.errorText, fontSize: 12 }}>
                     {logError}
@@ -1243,19 +1322,19 @@ export default function Home() {
                     />
                   </>
                 )}
-                <textarea value={noteContext} onChange={(e) => setNoteContext(e.target.value)} placeholder="ログメモ" rows={2} style={{ padding: 10, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, width: '100%', boxSizing: 'border-box' }} />
+                <textarea value={noteContext} onChange={(e) => setNoteContext(e.target.value)} placeholder="ログメモ" rows={2} style={{ padding: 10, borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, width: '100%', boxSizing: 'border-box', fontSize: 16 }} />
               </div>
             )}
-            {activeTab === 'race' && <textarea value={raceContext} onChange={(e) => setRaceContext(e.target.value)} placeholder="レース計画メモ" rows={3} style={{ padding: 12, borderRadius: 12, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, width: '100%', boxSizing: 'border-box' }} />}
+            {activeTab === 'race' && <textarea value={raceContext} onChange={(e) => setRaceContext(e.target.value)} placeholder="レース計画メモ" rows={3} style={{ padding: 12, borderRadius: 12, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, width: '100%', boxSizing: 'border-box', fontSize: 16 }} />}
 
             {activeTab === 'condition' && recentActivities.length > 0 && (
               <div style={{ padding: '12px 14px', borderRadius: 14, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 13 }}>
                   <label style={{ color: t.muted, fontWeight: 600 }}>詳細評価するワークアウト:</label>
                   <select
                     value={selectedActivityId}
                     onChange={(e) => handleSelectActivity(e.target.value)}
-                    style={{ flex: '1 1 200px', minWidth: 0, width: isMobile ? '100%' : 'auto', padding: '7px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }}
+                    style={{ flex: '1 1 200px', minWidth: 0, width: isMobile ? '100%' : 'auto', padding: '8px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 16 }}
                   >
                     <option value="">（選択なし・直近12件サマリーのみ）</option>
                     {recentActivities.map((a) => (
@@ -1264,16 +1343,16 @@ export default function Home() {
                       </option>
                     ))}
                   </select>
-                  {activityDetailLoading && <span style={{ color: t.accent, fontSize: 11 }}>再取得中...</span>}
+                  {activityDetailLoading && <span style={{ color: t.accent, fontSize: 12 }}>再取得中...</span>}
                 </div>
                 {selectedActivityDetail?.isLongRun && (
-                  <div style={{ fontSize: 11, color: t.accent, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: 12, color: t.accent, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span>30km超のロング走です。FIT/TCX/GPXの完全な生データ検証は「ログ解析」タブをご利用ください。</span>
-                    <button type="button" onClick={() => setActiveTab('log')} style={{ padding: '3px 9px', borderRadius: 6, border: `1px solid ${t.accent}`, background: 'transparent', color: t.accent, fontSize: 11, cursor: 'pointer' }}>ログ解析へ</button>
+                    <button type="button" onClick={() => setActiveTab('log')} style={{ padding: '3px 9px', borderRadius: 6, border: `1px solid ${t.accent}`, background: 'transparent', color: t.accent, fontSize: 12, cursor: 'pointer' }}>ログ解析へ</button>
                   </div>
                 )}
                 {selectedActivityDetail?.text && (
-                  <pre style={{ margin: 0, padding: 10, borderRadius: 10, background: t.subBg, border: `1px solid ${t.border}`, fontSize: 11, lineHeight: 1.5, color: t.text, maxHeight: 200, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
+                  <pre style={{ margin: 0, padding: 10, borderRadius: 10, background: t.subBg, border: `1px solid ${t.border}`, fontSize: 12, lineHeight: 1.5, color: t.text, maxHeight: 200, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
                     {selectedActivityDetail.text}
                   </pre>
                 )}
@@ -1281,25 +1360,28 @@ export default function Home() {
             )}
 
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: 8, padding: 12, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, minWidth: 0 }}>
-              <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="相談を入力..." style={{ flex: 1, minWidth: 0, padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text }} />
-              <button type="submit" disabled={loading} style={{ padding: '11px 18px', background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>{loading ? '分析中...' : '相談する'}</button>
+              <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="相談を入力..." style={{ flex: 1, minWidth: 0, padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 16 }} />
+              <button type="submit" disabled={loading} style={{ padding: '11px 18px', background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer', flexShrink: 0, fontSize: 15 }}>{loading ? '分析中...' : '相談する'}</button>
             </form>
-            {reports.filter((r) => activeTab === 'coach' || r.tab === activeTab || r.id === 'welcome').map((r) => (
-              <article key={r.id} style={{ padding: 18, borderRadius: 16, background: r.isError ? t.errorBg : t.card, border: `1px solid ${r.isError ? t.errorBorder : t.border}`, boxShadow: t.shadow, minWidth: 0, overflowWrap: 'anywhere' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-                  <div style={{ fontWeight: 700, color: r.isError ? t.errorText : t.accent, minWidth: 0 }}>{r.title} <span style={{ fontSize: 11, color: t.muted, fontWeight: 400 }}>{r.meta}</span></div>
-                  <button type="button" onClick={() => handleCopy(r.id, r.text)} style={{ padding: '4px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.subBg, color: t.text, fontSize: 11, cursor: 'pointer', flexShrink: 0 }}>{copiedId === r.id ? 'コピー済' : 'コピー'}</button>
-                </div>
-                {r.query && <div style={{ fontSize: 12, color: t.muted, marginBottom: 10, paddingBottom: 8, borderBottom: `1px solid ${t.border}` }}>Q: {r.query}</div>}
-                <div style={{ fontSize: 14, lineHeight: 1.7, color: r.isError ? t.errorText : t.text }}>{renderFormattedText(r.text, t)}</div>
-              </article>
-            ))}
+
+            {/* モバイル: 最新回答 → グラフ/週月累計 → 過去履歴 */}
+            {isMobile ? (
+              <>
+                {latestReport && renderReportCard(latestReport, true)}
+                {statsAside}
+                {pastReports.length > 0 && (
+                  <section style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 4 }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: t.muted, paddingLeft: 4 }}>過去の会話履歴</div>
+                    {pastReports.map((r) => renderReportCard(r, false))}
+                  </section>
+                )}
+              </>
+            ) : (
+              filteredReports.map((r, idx) => renderReportCard(r, idx === 0))
+            )}
           </div>
-          <aside style={{ padding: 16, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, minWidth: 0 }}>
-            <div style={{ fontWeight: 700, marginBottom: 10 }}>Training Load</div>
-            <LoadChart series={loadSeries} theme={t} isSample={!loadSeries.length} />
-            <PeriodStatsPanel stats={periodStats} theme={t} />
-          </aside>
+
+          {!isMobile && statsAside}
         </main>
       </div>
     </div>
