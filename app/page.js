@@ -19,7 +19,7 @@ const STORAGE_KEYS = {
   loadSeries: 'team100mile_load_series',
   periodStats: 'team100mile_period_stats',
   recentActivities: 'team100mile_recent_activities',
-  levelProfile: 'team100mile_level_profile',
+  baselineSummary: 'team100mile_baseline_summary',
 };
 
 const TABS = [
@@ -45,7 +45,7 @@ const WELCOME_REPORT = {
   title: 'Coach Briefing',
   meta: 'Ready',
   query: '',
-  text: 'T100M へようこそ。右上の「設定」から Gemini API キーを登録してください。Intervals.icu の Athlete ID と API キーを入れると、履歴からレベル・負荷基準を推定し、練習の狙いと身体感覚フィードバックを踏まえたブリーフィングを作成します。',
+  text: 'T100M へようこそ。右上の「設定」から Gemini API キーを登録してください。Intervals.icu の Athlete ID と API キーを入れると、過去の自分の履歴比で負荷や進捗を評価しながら会話できます。今日の体調や練習の狙い・感覚をそのまま入力してみてください。',
   isError: false,
 };
 
@@ -686,7 +686,7 @@ function renderFormattedText(text, theme) {
   });
 }
 
-function PeriodStatsPanel({ stats, levelProfile, theme }) {
+function PeriodStatsPanel({ stats, baselineSummary, theme }) {
   const [granularity, setGranularity] = useState('weekly');
   const [barKey, setBarKey] = useState('distKm');
   const [hoveredKey, setHoveredKey] = useState('');
@@ -694,7 +694,7 @@ function PeriodStatsPanel({ stats, levelProfile, theme }) {
   if (!stats) {
     return (
       <div style={{ fontSize: 12, color: theme.muted, marginTop: 14, paddingTop: 14, borderTop: `1px solid ${theme.border}` }}>
-        ※「相談する」実行で週別・月別データと推定レベルを取得します。
+        ※「相談する」実行で週別・月別データと基準値を取得します。
       </div>
     );
   }
@@ -707,13 +707,15 @@ function PeriodStatsPanel({ stats, levelProfile, theme }) {
 
   return (
     <div style={{ marginTop: 14, paddingTop: 14, borderTop: `1px solid ${theme.border}` }}>
-      {levelProfile?.label && (
+      {baselineSummary?.hasHistory && baselineSummary?.avgWeeklyKm != null && (
         <div style={{ marginBottom: 10, padding: '8px 10px', borderRadius: 10, border: `1px solid ${theme.border}`, background: theme.subBg, fontSize: 12 }}>
-          <div style={{ color: theme.muted, fontSize: 11 }}>推定レベル基準（Intervals履歴）</div>
-          <div style={{ fontWeight: 700, color: theme.text }}>{levelProfile.label}</div>
-          {levelProfile.avgWeeklyKm != null && (
-            <div style={{ color: theme.muted, fontSize: 11, marginTop: 2 }}>
-              週平均 {levelProfile.avgWeeklyKm}km / D+{levelProfile.avgWeeklyElevM ?? 0}m / 最長 {levelProfile.maxDistKm ?? 0}km
+          <div style={{ color: theme.muted, fontSize: 11 }}>自分の過去平均（履歴比の基準）</div>
+          <div style={{ fontWeight: 700, color: theme.text }}>
+            週 {baselineSummary.avgWeeklyKm}km / D+{baselineSummary.avgWeeklyElevM ?? 0}m / Load {baselineSummary.avgWeeklyLoad ?? 0}
+          </div>
+          {baselineSummary.weekProgressRatio != null && (
+            <div style={{ color: theme.accent, fontSize: 11, marginTop: 2 }}>
+              今週進捗: 距離 {baselineSummary.weekProgressRatio}% / 標高 {baselineSummary.elevProgressRatio ?? 0}%
             </div>
           )}
         </div>
@@ -882,15 +884,13 @@ export default function Home() {
   const [intervalsApiKey, setIntervalsApiKey] = useState('');
   const [loadSeries, setLoadSeries] = useState([]);
   const [periodStats, setPeriodStats] = useState(null);
-  const [levelProfile, setLevelProfile] = useState(null);
+  const [baselineSummary, setBaselineSummary] = useState(null);
   const [recentActivities, setRecentActivities] = useState([]);
   const [selectedActivityId, setSelectedActivityId] = useState('');
   const [selectedActivityDetail, setSelectedActivityDetail] = useState(null);
   const [activityDetailLoading, setActivityDetailLoading] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [showFeedbackBox, setShowFeedbackBox] = useState(false);
   const [input, setInput] = useState('');
-  const [feelingsFeedback, setFeelingsFeedback] = useState('');
   const [noteContext, setNoteContext] = useState('');
   const [raceContext, setRaceContext] = useState('');
   const [attachedLogs, setAttachedLogs] = useState([]);
@@ -934,7 +934,7 @@ export default function Home() {
     try { const h = JSON.parse(localStorage.getItem(STORAGE_KEYS.history) || '[]'); if (h.length) setReports(h); } catch {}
     try { const s = JSON.parse(localStorage.getItem(STORAGE_KEYS.loadSeries) || '[]'); if (s.length) setLoadSeries(s); } catch {}
     try { const p = JSON.parse(localStorage.getItem(STORAGE_KEYS.periodStats) || 'null'); if (p?.thisWeek) setPeriodStats(p); } catch {}
-    try { const lp = JSON.parse(localStorage.getItem(STORAGE_KEYS.levelProfile) || 'null'); if (lp?.label) setLevelProfile(lp); } catch {}
+    try { const b = JSON.parse(localStorage.getItem(STORAGE_KEYS.baselineSummary) || 'null'); if (b?.summary) setBaselineSummary(b); } catch {}
     try { const ra = JSON.parse(localStorage.getItem(STORAGE_KEYS.recentActivities) || '[]'); if (ra.length) setRecentActivities(ra); } catch {}
     if (!supabase) { setAuthChecking(false); return; }
     supabase.auth.getSession().then(({ data }) => {
@@ -998,11 +998,11 @@ export default function Home() {
   };
 
   const clearIntervals = async () => {
-    setIntervalsAthleteId(''); setIntervalsApiKey(''); setLoadSeries([]); setPeriodStats(null); setLevelProfile(null);
+    setIntervalsAthleteId(''); setIntervalsApiKey(''); setLoadSeries([]); setPeriodStats(null); setBaselineSummary(null);
     setRecentActivities([]); setSelectedActivityId(''); setSelectedActivityDetail(null);
     localStorage.removeItem(STORAGE_KEYS.intervalsAthleteId); localStorage.removeItem(STORAGE_KEYS.intervalsApiKey);
     localStorage.removeItem(STORAGE_KEYS.loadSeries); localStorage.removeItem(STORAGE_KEYS.periodStats);
-    localStorage.removeItem(STORAGE_KEYS.levelProfile); localStorage.removeItem(STORAGE_KEYS.recentActivities);
+    localStorage.removeItem(STORAGE_KEYS.baselineSummary); localStorage.removeItem(STORAGE_KEYS.recentActivities);
     if (supabase && session?.user) {
       await supabase.from('user_preferences').upsert({ user_id: session.user.id, theme: themeMode, mode, intervals_athlete_id: '', gemini_key: apiKey.trim(), intervals_api_key: '', updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
     }
@@ -1125,6 +1125,17 @@ export default function Home() {
     await fetchActivityDetail(activityId);
   };
 
+  const buildChatHistoryPayload = () => {
+    const valid = reports.filter((r) => r && r.id !== 'welcome' && !r.isError && r.text);
+    const recent = valid.slice(0, 4).reverse();
+    const turns = [];
+    recent.forEach((r) => {
+      if (r.query) turns.push({ role: 'user', text: r.query });
+      turns.push({ role: 'model', text: r.text });
+    });
+    return turns.slice(-8);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     const trimmed = input.trim();
@@ -1132,9 +1143,8 @@ export default function Home() {
     if (!apiKey.trim()) { setShowSettings(true); return; }
     setLoading(true);
     try {
-      const feedbackBlock = feelingsFeedback.trim() ? `【練習後・現在の身体感覚フィードバック】\n${feelingsFeedback.trim()}` : '';
       const logBlock = attachedLogs.length ? '【添付ログ】\n' + attachedLogs.map((x) => x.compactText).join('\n') : '';
-      const msg = [trimmed, feedbackBlock, logBlock, noteContext.trim(), raceContext.trim()].filter(Boolean).join('\n\n');
+      const msg = [trimmed, logBlock, noteContext.trim(), raceContext.trim()].filter(Boolean).join('\n\n');
       const res = await fetch(GAS_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -1144,6 +1154,7 @@ export default function Home() {
           selectedActivityId: activeTab === 'condition' ? selectedActivityId : '',
           expandFullSplits: false,
           message: msg,
+          chatHistory: buildChatHistoryPayload(),
           apiKey: apiKey.trim(),
           mode,
           intervalsAthleteId: intervalsAthleteId.trim(),
@@ -1154,7 +1165,7 @@ export default function Home() {
       const data = await res.json();
       if (data.loadSeries?.length) { setLoadSeries(data.loadSeries); localStorage.setItem(STORAGE_KEYS.loadSeries, JSON.stringify(data.loadSeries)); }
       if (data.periodStats) { setPeriodStats(data.periodStats); localStorage.setItem(STORAGE_KEYS.periodStats, JSON.stringify(data.periodStats)); }
-      if (data.athleteLevelProfile) { setLevelProfile(data.athleteLevelProfile); localStorage.setItem(STORAGE_KEYS.levelProfile, JSON.stringify(data.athleteLevelProfile)); }
+      if (data.baselineSummary) { setBaselineSummary(data.baselineSummary); localStorage.setItem(STORAGE_KEYS.baselineSummary, JSON.stringify(data.baselineSummary)); }
       if (Array.isArray(data.recentActivities)) {
         setRecentActivities(data.recentActivities);
         localStorage.setItem(STORAGE_KEYS.recentActivities, JSON.stringify(data.recentActivities));
@@ -1244,7 +1255,7 @@ export default function Home() {
     <aside style={{ padding: 16, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, minWidth: 0 }}>
       <div style={{ fontWeight: 700, marginBottom: 10, fontSize: 15 }}>Training Load</div>
       <LoadChart series={loadSeries} theme={t} isSample={!loadSeries.length} />
-      <PeriodStatsPanel stats={periodStats} levelProfile={levelProfile} theme={t} />
+      <PeriodStatsPanel stats={periodStats} baselineSummary={baselineSummary} theme={t} />
     </aside>
   );
 
@@ -1378,23 +1389,9 @@ export default function Home() {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, minWidth: 0 }}>
-              <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: 8, minWidth: 0 }}>
-                <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="相談・練習の狙いや振り返りを入力..." style={{ flex: 1, minWidth: 0, padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 16 }} />
-                <button type="button" onClick={() => setShowFeedbackBox((v) => !v)} style={{ padding: '11px 12px', borderRadius: 10, border: `1px solid ${feelingsFeedback.trim() ? t.accent : t.border}`, background: t.subBg, color: feelingsFeedback.trim() ? t.accent : t.text, fontSize: 13, fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}>
-                  {showFeedbackBox ? '感覚メモ閉じる' : feelingsFeedback.trim() ? '感覚メモ済' : '感覚メモ'}
-                </button>
-                <button type="submit" disabled={loading} style={{ padding: '11px 18px', background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer', flexShrink: 0, fontSize: 15 }}>{loading ? '分析中...' : '相談する'}</button>
-              </div>
-              {showFeedbackBox && (
-                <textarea
-                  value={feelingsFeedback}
-                  onChange={(e) => setFeelingsFeedback(e.target.value)}
-                  placeholder="練習後・現在の身体感覚（例：ふくらはぎの張り、心拍の戻り、睡眠、胃腸、RPEなど）"
-                  rows={2}
-                  style={{ padding: '9px 11px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, width: '100%', boxSizing: 'border-box', fontSize: 16 }}
-                />
-              )}
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: 8, padding: 12, borderRadius: 16, background: t.card, border: `1px solid ${t.border}`, boxShadow: t.shadow, minWidth: 0 }}>
+              <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="相談・質問の返答・練習の感覚を入力..." style={{ flex: 1, minWidth: 0, padding: '11px 12px', borderRadius: 10, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 16 }} />
+              <button type="submit" disabled={loading} style={{ padding: '11px 18px', background: t.accent, color: t.accentText, border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer', flexShrink: 0, fontSize: 15 }}>{loading ? '分析中...' : '相談する'}</button>
             </form>
 
             {/* モバイル: 最新回答 → グラフ/週月累計 → 過去履歴 */}
